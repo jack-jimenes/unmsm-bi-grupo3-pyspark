@@ -13,7 +13,7 @@ from pyspark.sql import functions as F
 from pyspark.sql.types import StringType, StructField, StructType
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from audit_logger import AUDIT_PATH, registrar_auditoria
+from audit_logger import contar_staging, escribir_staging, publicar_staging, registrar_auditoria
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 RAW_BASE = str(PROJECT_ROOT / "raw")
@@ -149,14 +149,15 @@ def ingestar_siaf(spark: SparkSession, id_ejecucion: str) -> None:
         .csv(ruta_src)
         .withColumn("_archivo_origen", F.input_file_name())
     )
-    df_raw.write.mode("overwrite").parquet(ruta_dst)
+    escribir_staging(df_raw, ruta_dst)
 
-    filas_escritas = spark.read.parquet(ruta_dst).count()
+    filas_escritas = contar_staging(spark, ruta_dst)
     t_fin = datetime.now()
 
     assert filas_escritas == 16719553, (
         f"SIAF Bronze esperaba 16,719,553 filas, obtuvo {filas_escritas:,}"
     )
+    publicar_staging(ruta_dst)
     registrar_auditoria(
         spark=spark,
         id_ejecucion=id_ejecucion,
@@ -191,14 +192,15 @@ def ingestar_sismepre_estandar(spark: SparkSession, id_ejecucion: str) -> None:
             .csv(ruta_src)
             .withColumn("_archivo_origen", F.input_file_name())
         )
-        df_raw.write.mode("overwrite").parquet(ruta_dst)
+        escribir_staging(df_raw, ruta_dst)
 
-        filas_escritas = spark.read.parquet(ruta_dst).count()
+        filas_escritas = contar_staging(spark, ruta_dst)
         t_fin = datetime.now()
 
         assert filas_escritas == esperado, (
             f"{tabla} esperaba {esperado:,} filas, obtuvo {filas_escritas:,}"
         )
+        publicar_staging(ruta_dst)
         registrar_auditoria(
             spark=spark,
             id_ejecucion=id_ejecucion,
@@ -258,14 +260,15 @@ def ingestar_rentas_respuestas(spark: SparkSession, id_ejecucion: str) -> None:
         parts.getItem(n_parts - 1).cast(StringType()).alias("ESTADO_REGISTRO"),
         F.col("_archivo_origen"),
     )
-    df_parsed.write.mode("overwrite").parquet(ruta_dst)
+    escribir_staging(df_parsed, ruta_dst)
 
-    filas_escritas = spark.read.parquet(ruta_dst).count()
+    filas_escritas = contar_staging(spark, ruta_dst)
     t_fin = datetime.now()
 
     assert filas_escritas == 322675, (
         f"rentas_respuestas esperaba 322,675 filas, obtuvo {filas_escritas:,}"
     )
+    publicar_staging(ruta_dst)
     registrar_auditoria(
         spark=spark,
         id_ejecucion=id_ejecucion,
@@ -311,16 +314,17 @@ def ingestar_renamu(spark: SparkSession, id_ejecucion: str) -> None:
             .withColumn(headers[0], F.regexp_replace(F.col(headers[0]), "^\ufeff", ""))
             .withColumn("_archivo_origen", F.input_file_name())
         )
-        df_raw.write.mode("overwrite").parquet(ruta_dst)
+        escribir_staging(df_raw, ruta_dst)
     finally:
         spark.conf.set("spark.sql.codegen.wholeStage", "true")
 
-    filas_escritas = spark.read.parquet(ruta_dst).count()
+    filas_escritas = contar_staging(spark, ruta_dst)
     t_fin = datetime.now()
 
     assert filas_escritas == 1874, (
         f"RENAMU 2022 esperaba 1,874 filas, obtuvo {filas_escritas:,}"
     )
+    publicar_staging(ruta_dst)
     registrar_auditoria(
         spark=spark,
         id_ejecucion=id_ejecucion,
@@ -338,9 +342,7 @@ def ingestar_renamu(spark: SparkSession, id_ejecucion: str) -> None:
 
 
 def main() -> None:
-    if os.path.exists(AUDIT_PATH):
-        shutil.rmtree(AUDIT_PATH, ignore_errors=True)
-
+    # T01: la auditoría es histórica y se acumula en modo append; ya no se borra al iniciar Bronze.
     id_ejecucion = f"BRONZE_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid4().hex[:6]}"
     spark = crear_spark()
     try:
