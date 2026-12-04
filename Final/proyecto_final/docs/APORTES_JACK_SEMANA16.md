@@ -69,14 +69,16 @@ El análisis usa los datos abiertos del MEF descargados con **corte al 11/11/202
 
 El pipeline se ejecuta en el contenedor `jupyter/pyspark-notebook` definido en `compose.yml` (JupyterLab en el puerto 8000 y Spark UI en el 4040). Los scripts `01_bronze_ingesta.py` → `04_gold_marts_visores.py` se corren en orden. Bronze y los datamarts escriben primero en una carpeta temporal, la validan y recién entonces publican la capa; Gold valida las llaves y el cuadre de montos al terminar. Cada ejecución queda registrada en `audit/audit_pipeline.parquet` (modo append), con filas leídas, escritas y descartadas por tabla. La última corrida terminó con 0 llaves huérfanas en las 13 relaciones del modelo y con el cuadre al céntimo en las tres capas.
 
-## 5. Consultas para el profesor (para enviar)
+## 5. Consultas al profesor y respuestas (04/12/2026)
 
-1. ¿Existe un archivo de categorías municipales con la categoría A–G de todas las municipalidades? SISMEPRE solo cubre 1,485 (1,449 vigentes).
-2. ¿Puede compartir el cumplimiento del Programa de Incentivos por año, como en su Power BI de ejemplo?
-3. ¿Tiene la región natural por distrito y la población INEI?
-4. ¿Hay RENAMU de otros años o solo usamos 2022?
-5. Los diccionarios del portal MEF (SIAF y SISMEPRE) dan error 404: ¿tiene una copia?
-6. ¿Mantenemos el corte de datos al 11/11/2026 o actualizamos a la versión del 03/12/2026?
+| # | Consulta | Respuesta del profesor | Estado |
+|---|---|---|---|
+| 1 | Fuente de la categoría A–G | Sale de SISMEPRE; a las que no la tienen, ponerles una etiqueta adicional. | **Hecho (N1):** "Sin categoría vigente" y "Sin categoría (no registrado en SISMEPRE)". |
+| 2 | Cumplimiento del Programa de Incentivos por año | El MEF emite un PDF por año. | Opcional: habría que extraer los PDF a mano; no bloquea la entrega. |
+| 3 | Región natural y población por distrito | Usar la encuesta del INEI: la BD del caso de universidades tiene una tabla de UBIGEO con la población. | **Pendiente:** conseguir esa tabla y agregarla a `dim_geografia_ubigeo`. Hoy `Region_Natural` se asigna por departamento. |
+| 4 | ¿Basta RENAMU 2022? | Sí; es la única fuente con esos datos y se puede generalizar. | Hecho. Decirlo en Cap. 1.3. |
+| 5 | Diccionarios SIAF y SISMEPRE (error 404) | El enlace cambió; se pueden reconstruir con ayuda de IA. | Sin acción; citar el diccionario RENAMU del INEI, que sí está en `raw/renamu/`. |
+| 6 | ¿Mantener el corte 11/11/2026? | Sí, es mejor tener un corte de fecha. | **Confirmado:** se mantiene. |
 
 ## 6. Qué puede hacer cada compañero cuando reciba los nuevos `gold/` y `gold_marts/`
 
