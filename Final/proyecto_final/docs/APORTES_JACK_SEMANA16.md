@@ -43,7 +43,8 @@ Columnas nuevas por mart:
 | Categoría C / E (guion) | 76.0 % / 43.3 % | **75.1 % / 36.2 %** |
 | Efectividad por categoría vigente | — | A 54.3 %, B 40.6 %, C 75.1 %, D 45.6 %, E 36.2 %, F 28.4 %, G 33.9 % |
 | Emisión predial 2016–2025 (cierre MES 13) | S/ 25,258 M | S/ 26,099.4 M |
-| Recaudado ordinario / coactivo 2016–2025 | S/ 46,778.9 M / S/ 312.8 M | **S/ 15,544.8 M / S/ 820.7 M** |
+| Recaudado ordinario / coactivo, campaña 2025 (Acto 2 del guion) | S/ 46,778.9 M / S/ 312.8 M | **S/ 2,001.8 M / S/ 130.2 M** |
+| Recaudado ordinario / coactivo, acumulado 2016–2025 | — | S/ 15,544.8 M / S/ 820.7 M |
 | Municipalidades con área de ejecución coactiva (RENAMU P33A), todo el universo | "61 % sin área" | **21.9 % la tiene (414 de 1,894)** |
 | El mismo dato solo entre las que respondieron el cuestionario SISMEPRE 2025 | — | 40.3 % la tiene (59.7 % no), sobre 765 |
 | Municipalidades "No evaluable" por personal tributario | — | 709 de 1,894 |
@@ -61,7 +62,7 @@ El análisis usa los datos abiertos del MEF descargados con **corte al 11/11/202
 1. **Cuadre contable exacto:** el recaudado municipal 2009–2026 (S/ 579,058,362,731.05) cuadra al céntimo entre Bronze, Silver y Gold, conservando los 72,194 extornos negativos.
 2. **Categoría MEF vigente:** de 1,964 entidades, 1,449 tienen categoría vigente (2019 en adelante). Las 36 con letra antigua y las 409 sin registro se identifican por separado para no mezclar esquemas de clasificación.
 3. **Efectividad predial:** entre 2016 y 2025 las municipalidades que reportan en SISMEPRE recaudaron el 60.7 % de lo emitido. La categoría C es la más efectiva (75.1 %) y la F la menos efectiva (28.4 %).
-4. **Cobranza coactiva:** el recaudado coactivo es S/ 820.7 M frente a S/ 15,544.8 M ordinario (5.0 % del recaudado predial). Según RENAMU 2022, solo el 21.9 % de las municipalidades tiene área de ejecución coactiva; entre las que respondieron el cuestionario SISMEPRE 2025 la proporción es 40.3 %.
+4. **Cobranza coactiva:** entre 2016 y 2025 el recaudado coactivo fue S/ 820.7 M frente a S/ 15,544.8 M ordinario (5.0 % del recaudado predial). Según RENAMU 2022, solo el 21.9 % de las municipalidades tiene área de ejecución coactiva; entre las que respondieron el cuestionario SISMEPRE 2025 la proporción es 40.3 %.
 5. **Capacidad operativa:** 709 municipalidades no tienen personal tributario exclusivo, por lo que su recaudación por empleado se marca como "No evaluable".
 
 ### Cap. 6.2 — Verificación del entorno Docker
