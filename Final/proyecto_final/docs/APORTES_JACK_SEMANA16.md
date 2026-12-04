@@ -1,0 +1,85 @@
+# Aportes de Jack — Semana 16 (correcciones del pipeline y textos para el documento oficial)
+
+Rama: `feature/jack-correcciones-s16` (desde `develop`). Corte de datos: **11/11/2026**.
+
+## 1. Qué cambió en el pipeline
+
+| ID | Corrección | Archivo |
+|---|---|---|
+| N1 | Categoría MEF vigente = última clasificación con `ANO_APLICACION >= 2019`. 36 entidades con letra antigua → "Sin categoría vigente"; 409 sin registro → "Sin categoría (no registrado en SISMEPRE)". | `src/03_gold_modelo.py` |
+| N2 | 2026 marcado como parcial: `Es_Anio_Parcial` y `Anio_Etiqueta` ("2026 (parcial, ene–nov)" en SIAF; "2026 (campaña abierta, meses 1–6)" en SISMEPRE). Fuera del KPI de efectividad. | `03` y `04` |
+| N3 | 70 mancomunidades: `Tipo_Entidad = "Mancomunidad"`, sin atributos RENAMU heredados del distrito y con categoría "No aplica (mancomunidad)". | `03` |
+| N5 | `Ind_Efectividad_Mayor_100` en `fact_metas_estadistica_atm`; los marts traen `Emision_KPI` y `Recaudado_KPI` ya sin 2026 ni casos > 100 %. | `03` y `04` |
+| N6 | `Estado_Personal_Trib` ("Evaluable" / "No evaluable") y `Predial_por_Empleado` nulo cuando no hay personal tributario (709 municipalidades). | `03` y `04` |
+| T01 | Bronze ya no borra `audit/audit_pipeline.parquet`; la auditoría se acumula. | `src/01_bronze_ingesta.py` |
+| T02 | Bronze y marts escriben en `<ruta>__staging`, validan y recién publican. | `src/audit_logger.py`, `01`, `04` |
+| T03 | El notebook 2 exige el cuadre en las tres capas (Bronze neto 'M' = Silver = Gold). | `notebooks/2_...ipynb` |
+| T04 | Los marts registran `filas_descartadas = 0` y documentan la agregación en observaciones. | `04` |
+| P05 | El cumplimiento de meta solo compara contra el año inmediatamente anterior (203 comparaciones con salto quedan sin evaluar: 6,580 → 6,377). | `03` |
+
+**Compatibilidad:** ninguna columna existente se eliminó ni se renombró. Solo se agregaron columnas nuevas, así que Streamlit, Dash y el PBIX siguen leyendo lo mismo.
+
+Columnas nuevas por mart:
+
+- `mart_municipal_anual`: `Anio_Etiqueta`, `Es_Anio_Parcial`, `Tipo_Entidad`, `Categoria_MEF`, `Estado_Personal_Trib`, `Predial_por_Empleado`.
+- `mart_depto_rubro_anual`: `Anio_Etiqueta`, `Es_Anio_Parcial`, `Tipo_Entidad`.
+- `mart_atm_tramos_anual`: `Anio_Etiqueta`, `Es_Anio_Parcial`, `Emision_KPI`, `Recaudado_KPI`, `Munis_Excluidas_Mayor_100`.
+- `mart_madurez_coactiva`: `Es_Anio_Parcial`, `Tipo_Entidad`, `Estado_Personal_Trib`, `Peso_Coactivo`, `Ind_Efectividad_Mayor_100`.
+
+## 2. Validación de la corrida local (Docker)
+
+- Gold: 0 huérfanos en las 13 FK; cuadre al céntimo PIA S/ 327,811,008,619.00, PIM S/ 590,726,087,898.00, Recaudado S/ 579,058,362,731.05.
+- `dim_entidad_municipalidad`: 1,964 entidades = 1,449 con categoría vigente (A 74, B 122, C 42, D 129, E 378, F 336, G 368) + 36 sin categoría vigente + 409 sin registro + 70 mancomunidades.
+- Marts: mismas filas que antes, salvo `mart_depto_rubro_anual` (5,363 → 5,607) porque ahora separa municipalidades de mancomunidades.
+
+## 3. Cifras recalculadas (reemplazan a las del dosier y del guion)
+
+| Cifra | Antes | Ahora |
+|---|---|---|
+| Efectividad predial 2016–2025 (sin 2026, sin > 100 %) | 63.2 % | **60.7 %** |
+| Efectividad sin excluir > 100 % (referencia) | — | 61.7 % |
+| Cierres anuales excluidos por efectividad > 100 % | — | 519 |
+| Categoría C / E (guion) | 76.0 % / 43.3 % | **75.1 % / 36.2 %** |
+| Efectividad por categoría vigente | — | A 54.3 %, B 40.6 %, C 75.1 %, D 45.6 %, E 36.2 %, F 28.4 %, G 33.9 % |
+| Emisión predial 2016–2025 (cierre MES 13) | S/ 25,258 M | S/ 26,099.4 M |
+| Recaudado ordinario / coactivo 2016–2025 | S/ 46,778.9 M / S/ 312.8 M | **S/ 15,544.8 M / S/ 820.7 M** |
+| Municipalidades con ejecutor coactivo (RENAMU P33A) | "61 % sin ejecutor" | **21.9 % con ejecutor (414 de 1,894)** |
+| Municipalidades "No evaluable" por personal tributario | — | 709 de 1,894 |
+
+> Nota: E tiene casos con efectividad de hasta 21,257 veces la emisión (errores de registro). Por eso la exclusión > 100 % baja su promedio.
+
+## 4. Textos para el documento oficial
+
+### Cap. 1.3 — Nota de alcance (agregar al final de la sección)
+
+El análisis usa los datos abiertos del MEF descargados con **corte al 11/11/2026**. Aunque el portal se actualizó el 03/12/2026, el corte se mantiene para que todas las cifras del documento y de los visores sean comparables. **2026 es un año parcial**: en SIAF cubre enero a noviembre y en SISMEPRE la campaña 2026 sigue abierta (meses 1 a 6). Por eso 2026 se muestra rotulado como parcial y no entra en el indicador de efectividad predial. Las **70 mancomunidades** registradas como ejecutoras municipales se reportan como un tipo de entidad aparte: no se cuentan como municipalidades ni reciben atributos de RENAMU. Finalmente, los cierres anuales con efectividad mayor a 100 % (519 casos entre 2016 y 2025) se excluyen del indicador porque reflejan errores de registro y no una cobranza real.
+
+### Cap. 6.1 — Síntesis de hallazgos
+
+1. **Cuadre contable exacto:** el recaudado municipal 2009–2026 (S/ 579,058,362,731.05) cuadra al céntimo entre Bronze, Silver y Gold, conservando los 72,194 extornos negativos.
+2. **Categoría MEF vigente:** de 1,964 entidades, 1,449 tienen categoría vigente (2019 en adelante). Las 36 con letra antigua y las 409 sin registro se identifican por separado para no mezclar esquemas de clasificación.
+3. **Efectividad predial:** entre 2016 y 2025 las municipalidades recaudaron el 60.7 % de lo emitido. La categoría C es la más efectiva (75.1 %) y la F la menos efectiva (28.4 %).
+4. **Cobranza coactiva:** el recaudado coactivo es S/ 820.7 M frente a S/ 15,544.8 M ordinario (5.0 % del recaudado predial). Solo el 21.9 % de las municipalidades declara ejecutor coactivo en RENAMU 2022.
+5. **Capacidad operativa:** 709 municipalidades no tienen personal tributario exclusivo, por lo que su recaudación por empleado se marca como "No evaluable".
+
+### Cap. 6.2 — Verificación del entorno Docker
+
+El pipeline se ejecuta en el contenedor `jupyter/pyspark-notebook` definido en `compose.yml` (JupyterLab en el puerto 8000 y Spark UI en el 4040). Los scripts `01_bronze_ingesta.py` → `04_gold_marts_visores.py` se corren en orden. Cada uno escribe en staging, valida filas y montos, y solo entonces publica la capa. Cada ejecución queda registrada en `audit/audit_pipeline.parquet` (modo append), con filas leídas, escritas y descartadas por tabla. La última corrida terminó con 0 llaves huérfanas en las 13 relaciones del modelo y con el cuadre al céntimo en las tres capas.
+
+## 5. Consultas para el profesor (para enviar)
+
+1. ¿Existe un archivo de categorías municipales con la categoría A–G de todas las municipalidades? SISMEPRE solo cubre 1,485 (1,449 vigentes).
+2. ¿Puede compartir el cumplimiento del Programa de Incentivos por año, como en su Power BI de ejemplo?
+3. ¿Tiene la región natural por distrito y la población INEI?
+4. ¿Hay RENAMU de otros años o solo usamos 2022?
+5. Los diccionarios del portal MEF (SIAF y SISMEPRE) dan error 404: ¿tiene una copia?
+6. ¿Mantenemos el corte de datos al 11/11/2026 o actualizamos a la versión del 03/12/2026?
+
+## 6. Qué puede hacer cada compañero cuando reciba los nuevos `gold/` y `gold_marts/`
+
+- **Gianpool (D1):** usar `Anio_Etiqueta` en el eje y un solo segmentador de año.
+- **Anyel (D2 + integración):** corregir Cap. 2.2 a 1,449 vigentes; en el PBIX, refrescar el modelo y usar `Categoria_MEF`.
+- **Angelina (D5):** filtro A–G con `Categoria_MEF`; efectividad = `Recaudado_KPI / Emision_KPI`.
+- **Sebastián (D3 + Streamlit):** usar `Estado_Personal_Trib` y `Predial_por_Empleado` (nulo = "No evaluable"); filtrar `Tipo_Entidad = "Municipalidad"` en los conteos.
+- **Anthony (D4 + Dash):** leer `mart_municipal_anual`, filtro A–G y excluir mancomunidades con `Tipo_Entidad`.
+- **Jack (D6, pendiente en Power BI Desktop):** filtro coactivo con `P33A`, filtro A–G, pregunta de negocio y el Acto 2 con las cifras de la sección 3.

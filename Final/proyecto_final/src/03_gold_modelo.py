@@ -46,6 +46,13 @@ REGIONES_NATURALES = {
     "25": "Selva",
 }
 
+# Decisiones del dosier Semana 16 (N1–N3)
+ANIO_INICIO_CATEGORIA_VIGENTE = 2019
+ANIO_PARCIAL = 2026
+ETQ_SIN_CATEGORIA_VIGENTE = "Sin categoría vigente"
+ETQ_SIN_REGISTRO_SISMEPRE = "Sin categoría (no registrado en SISMEPRE)"
+ETQ_MANCOMUNIDAD = "No aplica (mancomunidad)"
+
 MESES_ES = {
     1: "Enero",
     2: "Febrero",
@@ -269,10 +276,14 @@ def construir_dim_entidad(
         )
     )
 
-    # Última clasificación ATM por SEC_EJEC
+    # N1 — Categoría MEF vigente: última clasificación con ANO_APLICACION >= 2019 (esquemas A–E y A–G).
+    # Las letras 2013–2018 (A/B/C) son otro esquema y no se mezclan con las vigentes.
     w_clasif = Window.partitionBy("SEC_EJEC").orderBy(F.col("ANO_APLICACION").desc(), F.col("PERIODO").desc())
+    df_con_registro = df_estado_atm.select(F.col("SEC_EJEC").cast(IntegerType()).alias("SEC_EJEC")).distinct() \
+        .withColumn("Tiene_Registro_SISMEPRE", F.lit(1))
     df_clasif = (
         df_estado_atm
+        .filter(F.col("ANO_APLICACION") >= F.lit(ANIO_INICIO_CATEGORIA_VIGENTE))
         .withColumn("rn", F.row_number().over(w_clasif))
         .filter(F.col("rn") == 1)
         .select(
@@ -335,13 +346,26 @@ def construir_dim_entidad(
         F.col("Indice_TIC_Rentas").alias("REN_Indice_TIC_Rentas"),
     )
 
+    # N3 — Las mancomunidades comparten UBIGEO con un distrito: no deben heredar sus atributos RENAMU.
+    es_mancomunidad = F.upper(F.col("Nombre_Municipalidad")).contains("MANCOMUN")
+    df_ent_siaf = df_ent_siaf.withColumn(
+        "Tipo_Entidad", F.when(es_mancomunidad, F.lit("Mancomunidad")).otherwise(F.lit("Municipalidad"))
+    )
+    df_ren_join = df_ren_join.withColumn("_ren_match", F.lit(1))
+
     df_joined = (
         df_ent_siaf
         .join(F.broadcast(df_clasif), on="SEC_EJEC", how="left")
+        .join(F.broadcast(df_con_registro), on="SEC_EJEC", how="left")
         .join(F.broadcast(df_ren_join), on="UBIGEO", how="left")
     )
+    # Anula todos los atributos RENAMU de las mancomunidades
+    for c in [c for c in df_ren_join.columns if c != "UBIGEO"]:
+        df_joined = df_joined.withColumn(
+            c, F.when(F.col("Tipo_Entidad") == F.lit("Mancomunidad"), F.lit(None)).otherwise(F.col(c))
+        )
 
-    es_muni = F.col("NIVEL_GOBIERNO") == F.lit("M")
+    es_muni = (F.col("NIVEL_GOBIERNO") == F.lit("M")) & (F.col("Tipo_Entidad") == F.lit("Municipalidad"))
     tipomuni_calc = F.when(
         es_muni,
         F.coalesce(F.col("REN_Tipomuni"), F.lit(2)),
@@ -355,13 +379,23 @@ def construir_dim_entidad(
         .withColumn("SK_Ubigeo", F.col("UBIGEO"))
         .withColumn(
             "Tipo_Municipalidad",
-            F.when(F.col("Tipomuni") == 1, F.lit("Provincial"))
+            F.when(F.col("Tipo_Entidad") == F.lit("Mancomunidad"), F.lit("Mancomunidad"))
+            .when(F.col("Tipomuni") == 1, F.lit("Provincial"))
             .when(F.col("Tipomuni") == 2, F.lit("Distrital"))
             .otherwise(F.col("NIVEL_GOBIERNO_NOMBRE")),
         )
         .withColumn(
+            "Clasificacion_ATM",
+            F.when(F.col("Tipo_Entidad") == F.lit("Mancomunidad"), F.lit(ETQ_MANCOMUNIDAD))
+            .when(F.col("Clasificacion_ATM").isNotNull(), F.col("Clasificacion_ATM"))
+            .when(F.col("Tiene_Registro_SISMEPRE") == 1, F.lit(ETQ_SIN_CATEGORIA_VIGENTE))
+            .otherwise(F.lit(ETQ_SIN_REGISTRO_SISMEPRE)),
+        )
+        .withColumn("Categoria_MEF", F.col("Clasificacion_ATM"))
+        .withColumn(
             "Estado_Censal",
-            F.when(~es_muni, F.lit("Entidad No Municipal"))
+            F.when(F.col("Tipo_Entidad") == F.lit("Mancomunidad"), F.lit("Mancomunidad (sin RENAMU)"))
+            .when(~es_muni, F.lit("Entidad No Municipal"))
             .when(F.col("UBIGEO") == F.lit("000000"), F.lit("Sin Ubigeo Registrado"))
             .when(F.col("REN_Tipomuni").isNotNull(), F.lit("Censado RENAMU 2022"))
             .otherwise(F.lit("Distrito Nuevo Post-Censo 2022")),
@@ -407,6 +441,13 @@ def construir_dim_entidad(
             "Indice_TIC_Rentas",
             F.when(es_muni, F.coalesce(F.col("REN_Indice_TIC_Rentas"), F.lit(0.0))),
         )
+        # N6 — Sin personal tributario exclusivo el ratio predial/empleado no es evaluable (ni 0 ni rojo)
+        .withColumn(
+            "Estado_Personal_Trib",
+            F.when(~es_muni, F.lit(None).cast("string"))
+            .when(F.coalesce(F.col("P32_1_T_Personal_Trib"), F.lit(0)) > 0, F.lit("Evaluable"))
+            .otherwise(F.lit("No evaluable")),
+        )
         .select(
             "SK_Municipalidad", "SEC_EJEC", "Cod_SecEjec", "UBIGEO", "SK_Ubigeo",
             "Nombre_Municipalidad", "EJECUTORA", "EJECUTORA_NOMBRE",
@@ -415,11 +456,11 @@ def construir_dim_entidad(
             "DEPARTAMENTO_EJECUTORA", "DEPARTAMENTO_EJECUTORA_NOMBRE",
             "PROVINCIA_EJECUTORA", "PROVINCIA_EJECUTORA_NOMBRE",
             "DISTRITO_EJECUTORA", "DISTRITO_EJECUTORA_NOMBRE",
-            "Tipomuni", "Tipo_Municipalidad", "Clasificacion_ATM", "Tipo_Meta_ATM",
+            "Tipomuni", "Tipo_Municipalidad", "Tipo_Entidad", "Clasificacion_ATM", "Categoria_MEF", "Tipo_Meta_ATM",
             "P32_1_T", "P32_1_T_Personal_Trib", "P19D_T", "Personal_Total",
             "P17_7", "Software_Tributario", "P17_8", "Catastro_Urbano",
             "P31_3", "Pasarela_Pagos_Web", "P16_5", "P33A", "P33A_Cod",
-            "Indice_TIC_Rentas", "Estado_Censal",
+            "Indice_TIC_Rentas", "Estado_Personal_Trib", "Estado_Censal",
         )
     )
 
@@ -429,13 +470,23 @@ def construir_dim_entidad(
     df_out = spark.read.parquet(ruta_dst)
     filas = df_out.count()
     no_muni = df_out.filter(F.col("NIVEL_GOBIERNO") != F.lit("M")).count()
+    conteo_cat = {r["Clasificacion_ATM"]: r["count"] for r in df_out.groupBy("Clasificacion_ATM").count().collect()}
+    n_vigente = sum(v for k, v in conteo_cat.items() if k in list("ABCDEFG"))
+    n_manc = conteo_cat.get(ETQ_MANCOMUNIDAD, 0)
+    assert df_out.filter(F.col("Clasificacion_ATM").isNull()).count() == 0, "Clasificacion_ATM con nulos"
+    assert df_out.filter((F.col("Tipo_Entidad") == "Mancomunidad") & F.col("P32_1_T_Personal_Trib").isNotNull()).count() == 0, \
+        "Mancomunidades con atributos RENAMU heredados"
+    print(f"[N1/N3] Categorías: {conteo_cat} | vigentes={n_vigente} | mancomunidades={n_manc}")
     assert filas > 0, "dim_entidad_municipalidad resultó vacía"
     assert no_muni == 0, f"Se detectaron {no_muni} entidades con NIVEL_GOBIERNO != 'M'"
 
     registrar_auditoria(
         spark, id_ejecucion, "GOLD", "03_gold_modelo.py", "gold/dim_entidad_municipalidad",
         t_ini, datetime.now(), filas, filas, 0,
-        observaciones=f"{filas:,} municipalidades (NIVEL_GOBIERNO='M') + Clasificacion_ATM + RENAMU 2022 + imputación mediana post-2022",
+        observaciones=(
+            f"{filas:,} entidades (NIVEL_GOBIERNO='M'): {n_vigente:,} con categoría MEF vigente (>=2019), "
+            f"{n_manc} mancomunidades sin RENAMU, imputación mediana post-2022"
+        ),
     )
     return df_out
 
@@ -698,6 +749,12 @@ def construir_fact_metas_atm(
         .filter((F.col("MES_ESTADISTICA") == 13) & (F.col("VIG_RECAUD") == 1) & (rec_corr > 0))
         .withColumn("rec_corr", rec_corr)
         .withColumn("rec_prev", F.lag("rec_corr").over(w_meta))
+        .withColumn("anio_prev", F.lag("ANO_ESTADISTICA").over(w_meta))
+        # P05 — solo se compara contra el año inmediatamente anterior; si hay un salto queda sin evaluar
+        .withColumn(
+            "rec_prev",
+            F.when(F.col("anio_prev") == F.col("ANO_ESTADISTICA") - 1, F.col("rec_prev")),
+        )
         .withColumn(
             "Ind_Cumplimiento_Meta",
             F.when(F.col("rec_prev").isNull(), F.lit(None).cast(IntegerType()))
@@ -715,6 +772,17 @@ def construir_fact_metas_atm(
             "SK_Fecha",
             (F.col("ANO_ESTADISTICA") * 10000 + F.col("MES_ESTADISTICA") * 100 + 1).cast(IntegerType()),
         )
+        # N2 — la campaña 2026 está abierta (meses 1–6): no entra al KPI de efectividad
+        .withColumn("Es_Anio_Parcial", (F.col("ANO_ESTADISTICA") == F.lit(ANIO_PARCIAL)).cast(IntegerType()))
+        # N5 — cierres con recaudación corriente mayor que la emisión: efectividad > 100 %, se excluyen del KPI
+        .withColumn(
+            "Ind_Efectividad_Mayor_100",
+            F.when(
+                (F.col("MES_ESTADISTICA") == 13) & (F.col("Monto_Emision_Predial") > 0)
+                & ((F.col("Monto_Recaudado_Ord") + F.col("Monto_Recaudado_Coact")) > F.col("Monto_Emision_Predial")),
+                F.lit(1),
+            ).otherwise(F.lit(0)).cast(IntegerType()),
+        )
         .select(
             "SK_Municipalidad", "SK_Ubigeo", "SK_Fecha",
             "SEC_EJEC", "ANO_ESTADISTICA", "MES_ESTADISTICA",
@@ -724,6 +792,7 @@ def construir_fact_metas_atm(
             "VIG_EMISION", "VIG_RECAUD", "VIG_SALDO",
             "Ind_Outlier_Emision", "Ind_Outlier_Saldo",
             "Ind_Cierre_Reconstruido", "Ind_Cumplimiento_Meta",
+            "Es_Anio_Parcial", "Ind_Efectividad_Mayor_100",
         )
     )
 
