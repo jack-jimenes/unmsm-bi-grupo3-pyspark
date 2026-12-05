@@ -10,7 +10,7 @@ Rama: `feature/jack-correcciones-s16` (desde `develop`). Corte de datos: **11/11
 | N2 | 2026 marcado como parcial: `Es_Anio_Parcial` y `Anio_Etiqueta` ("2026 (parcial, ene–nov)" en SIAF; "2026 (campaña abierta, meses 1–6)" en SISMEPRE). Fuera del KPI de efectividad. | `03` y `04` |
 | N3 | 70 mancomunidades: `Tipo_Entidad = "Mancomunidad"`, sin atributos RENAMU heredados del distrito y con categoría "No aplica (mancomunidad)". | `03` |
 | N5 | `Ind_Efectividad_Mayor_100` en `fact_metas_estadistica_atm`; los marts traen `Emision_KPI` y `Recaudado_KPI` ya sin 2026 ni casos > 100 %. | `03` y `04` |
-| N6 | `Estado_Personal_Trib` ("Evaluable" / "No evaluable") y `Predial_por_Empleado` nulo cuando no hay personal tributario (709 municipalidades). | `03` y `04` |
+| N6 | `Estado_Personal_Trib` ("Evaluable" / "No evaluable") y `Predial_por_Empleado` nulo cuando no hay personal tributario (703 de las 1,874 censadas, más 6 distritos nuevos). | `03` y `04` |
 | T01 | Bronze ya no borra `audit/audit_pipeline.parquet`; la auditoría se acumula. | `src/01_bronze_ingesta.py` |
 | T02 | Bronze y marts escriben en `<ruta>__staging`, validan y recién publican. | `src/audit_logger.py`, `01`, `04` |
 | T03 | El notebook 2 exige el cuadre en las tres capas (Bronze neto 'M' = Silver = Gold). | `notebooks/2_...ipynb` |
@@ -45,9 +45,9 @@ Columnas nuevas por mart:
 | Emisión predial 2016–2025 (cierre MES 13) | S/ 25,258 M | S/ 26,099.4 M |
 | Recaudado ordinario / coactivo, campaña 2025 (Acto 2 del guion) | S/ 46,778.9 M / S/ 312.8 M | **S/ 2,001.8 M / S/ 130.2 M** |
 | Recaudado ordinario / coactivo, acumulado 2016–2025 | — | S/ 15,544.8 M / S/ 820.7 M |
-| Municipalidades con área de ejecución coactiva (RENAMU P33A), todo el universo | "61 % sin área" | **21.9 % la tiene (414 de 1,894)** |
+| Municipalidades con área de ejecución coactiva (RENAMU P33A), solo censadas | "61 % sin área" | **22.1 % la tiene (414 de 1,874)** |
 | El mismo dato solo entre las que respondieron el cuestionario SISMEPRE 2025 | — | 40.3 % la tiene (59.7 % no), sobre 765 |
-| Municipalidades "No evaluable" por personal tributario | — | 709 de 1,894 |
+| Municipalidades "No evaluable" por personal tributario | — | 703 de 1,874 censadas |
 
 > Nota: E tiene casos con efectividad de hasta 21,257 veces la emisión (errores de registro). Por eso la exclusión > 100 % baja su promedio.
 
@@ -62,8 +62,8 @@ El análisis usa los datos abiertos del MEF descargados con **corte al 11/11/202
 1. **Cuadre contable exacto:** el recaudado municipal 2009–2026 (S/ 579,058,362,731.05) cuadra al céntimo entre Bronze, Silver y Gold, conservando los 72,194 extornos negativos.
 2. **Categoría MEF vigente:** de 1,964 entidades, 1,449 tienen categoría vigente (2019 en adelante). Las 36 con letra antigua y las 409 sin registro se identifican por separado para no mezclar esquemas de clasificación.
 3. **Efectividad predial:** entre 2016 y 2025 las municipalidades que reportan en SISMEPRE recaudaron el 60.7 % de lo emitido. La categoría C es la más efectiva (75.1 %) y la F la menos efectiva (28.4 %).
-4. **Cobranza coactiva:** entre 2016 y 2025 el recaudado coactivo fue S/ 820.7 M frente a S/ 15,544.8 M ordinario (5.0 % del recaudado predial). Según RENAMU 2022, solo el 21.9 % de las municipalidades tiene área de ejecución coactiva; entre las que respondieron el cuestionario SISMEPRE 2025 la proporción es 40.3 %.
-5. **Capacidad operativa:** 709 municipalidades no tienen personal tributario exclusivo, por lo que su recaudación por empleado se marca como "No evaluable".
+4. **Cobranza coactiva:** entre 2016 y 2025 el recaudado coactivo fue S/ 820.7 M frente a S/ 15,544.8 M ordinario (5.0 % del recaudado predial). Según RENAMU 2022, solo el 22.1 % de las municipalidades censadas tiene área de ejecución coactiva (414 de 1,874); entre las que respondieron el cuestionario SISMEPRE 2025 la proporción es 40.3 %.
+5. **Capacidad operativa:** 703 de las 1,874 municipalidades censadas no tienen personal tributario exclusivo, por lo que su recaudación por empleado se marca como "No evaluable".
 
 ### Cap. 6.2 — Verificación del entorno Docker
 

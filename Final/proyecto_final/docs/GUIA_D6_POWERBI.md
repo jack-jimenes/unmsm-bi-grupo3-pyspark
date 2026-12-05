@@ -26,6 +26,7 @@ Columna nueva en `dim_entidad_municipalidad` (**Modelado → Nueva columna**):
 Area_Coactiva =
 SWITCH ( TRUE (),
     dim_entidad_municipalidad[Tipo_Entidad] = "Mancomunidad", "No aplica",
+    dim_entidad_municipalidad[Estado_Censal] <> "Censado RENAMU 2022", "Sin dato (distrito post-censo)",
     dim_entidad_municipalidad[P33A] = 1, "Con área coactiva",
     "Sin área coactiva" )
 ```
@@ -85,6 +86,7 @@ DIVIDE ( [D6 Recaudacion Coactiva], [D6 Recaudacion Ordinaria] + [D6 Recaudacion
 D6 Munis con Area Coactiva =
 CALCULATE ( COUNTROWS ( dim_entidad_municipalidad ),
     KEEPFILTERS ( dim_entidad_municipalidad[Tipo_Entidad] = "Municipalidad" ),
+    KEEPFILTERS ( dim_entidad_municipalidad[Estado_Censal] = "Censado RENAMU 2022" ),
     KEEPFILTERS ( dim_entidad_municipalidad[P33A] = 1 ) )
 ```
 
@@ -92,7 +94,8 @@ CALCULATE ( COUNTROWS ( dim_entidad_municipalidad ),
 D6 % Munis con Area Coactiva =
 DIVIDE ( [D6 Munis con Area Coactiva],
     CALCULATE ( COUNTROWS ( dim_entidad_municipalidad ),
-        KEEPFILTERS ( dim_entidad_municipalidad[Tipo_Entidad] = "Municipalidad" ) ) )
+        KEEPFILTERS ( dim_entidad_municipalidad[Tipo_Entidad] = "Municipalidad" ),
+        KEEPFILTERS ( dim_entidad_municipalidad[Estado_Censal] = "Censado RENAMU 2022" ) ) )
 ```
 
 Formato: porcentajes con 1 decimal; montos con separador de miles (unidades de visualización: millones).
@@ -124,7 +127,7 @@ Con **solo el segmentador de año** y sin otros filtros:
 | D6 Peso Coactivo | 6.1 % | 5.0 % |
 | D6 Efectividad Predial | 65.3 % | 60.7 % |
 
-`D6 % Munis con Area Coactiva` debe dar **21.9 %** (414 de 1,894) sin filtros de categoría ni departamento.
+`D6 % Munis con Area Coactiva` debe dar **22.1 %** (414 de 1,874 censadas) sin filtros de categoría ni departamento. Los 20 distritos creados después del censo no tienen dato de RENAMU y quedan fuera del cálculo.
 
 Si los montos **no cambian al mover el año**, el segmentador `Dim_Calendario[Anio]` no filtra los cierres anuales (MES 13). En ese caso usa como segmentador `fact_metas_estadistica_atm[ANO_ESTADISTICA]`.
 
@@ -137,9 +140,9 @@ Por categoría (2016–2025):
 
 ## 5. Guion corregido (reemplaza Acto 2 y Acto 3)
 
-**Acto 2 — Conflicto:** «En la campaña 2025 la cobranza coactiva sumó S/ 130.2 millones frente a S/ 2,001.8 millones por vía ordinaria: apenas el 6.1 % del recaudado predial. Y según RENAMU 2022, solo el 21.9 % de las municipalidades tiene área de ejecución coactiva.»
+**Acto 2 — Conflicto:** «En la campaña 2025 la cobranza coactiva sumó S/ 130.2 millones frente a S/ 2,001.8 millones por vía ordinaria: apenas el 6.1 % del recaudado predial. Y según RENAMU 2022, solo el 22.1 % de las municipalidades censadas tiene área de ejecución coactiva.»
 
-**Acto 3 — Evidencia:** «Entre 2016 y 2025, las municipalidades con área coactiva recaudaron el 61.9 % de lo emitido, frente al 34.1 % de las que no la tienen. El peso de la vía coactiva es parecido en ambos grupos (5.0 % y 5.2 %), así que la diferencia no se explica solo por el monto cobrado coactivamente: es una asociación, no una prueba de causa.»
+**Acto 3 — Evidencia:** «Entre 2016 y 2025, las municipalidades con área coactiva recaudaron el 61.9 % de lo emitido, frente al 34.1 % de las que no la tienen. El peso de la vía coactiva es parecido en ambos grupos (5.0 % y 5.3 %), así que la diferencia no se explica solo por el monto cobrado coactivamente: es una asociación, no una prueba de causa.»
 
 La frase anterior sobre una «participación coactiva de hasta el 18.4 %» en categorías A y B no se sostiene con los datos agregados (A 4.6 %, B 1.2 %): quítala.
 
