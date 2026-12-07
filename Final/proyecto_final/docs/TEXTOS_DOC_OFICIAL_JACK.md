@@ -25,7 +25,7 @@ Reemplazar por: `Entidad Municipal (1,964 entidades: 1,894 municipalidades y 70 
 
 4. **Categoría MEF vigente:** de 1,964 entidades, 1,449 tienen categoría vigente (clasificación de 2019 en adelante). Las 36 con letra antigua y las 409 sin registro en SISMEPRE se identifican por separado para no mezclar esquemas de clasificación, y las 70 mancomunidades se reportan aparte.
 5. **Efectividad predial:** entre 2016 y 2025, las municipalidades que reportan en SISMEPRE recaudaron el 60.7 % de lo emitido. La categoría C es la más efectiva (75.1 %) y la F la menos efectiva (28.4 %).
-6. **Cobranza coactiva:** entre 2016 y 2025 el recaudado coactivo fue S/ 820.7 M frente a S/ 15,544.8 M ordinario (5.0 % del recaudado predial). Según RENAMU 2022, solo el 22.1 % de las municipalidades censadas tiene área de ejecución coactiva (414 de 1,874); entre las que respondieron el cuestionario SISMEPRE 2025 la proporción sube a 40.3 %.
+6. **Cobranza coactiva:** entre 2016 y 2025, en los mismos cierres que miden la efectividad, el recaudado coactivo fue S/ 757.9 M frente a S/ 14,779.2 M ordinario (4.9 % del recaudado predial). En las municipalidades con área de ejecución coactiva ese peso es 5.0 %, y en las que no la tienen apenas 1.3 %. Según RENAMU 2022, solo el 22.1 % de las municipalidades censadas tiene área de ejecución coactiva (414 de 1,874); entre las que respondieron el cuestionario SISMEPRE 2025 la proporción sube a 40.3 %.
 7. **Capacidad operativa:** 703 de las 1,874 municipalidades censadas no tienen personal tributario exclusivo, por lo que su recaudación por empleado se marca como «No evaluable».
 
 ## D. Cap. 6.2: nuevo subtítulo y texto, después del punto 7

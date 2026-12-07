@@ -42,12 +42,15 @@ Columnas nuevas por mart:
 | Cierres anuales excluidos por efectividad > 100 % | — | 519 |
 | Categoría C / E (guion) | 76.0 % / 43.3 % | **75.1 % / 36.2 %** |
 | Efectividad por categoría vigente | — | A 54.3 %, B 40.6 %, C 75.1 %, D 45.6 %, E 36.2 %, F 28.4 %, G 33.9 % |
-| Emisión predial 2016–2025 (cierre MES 13) | S/ 25,258 M | S/ 26,099.4 M |
-| Recaudado ordinario / coactivo, campaña 2025 (Acto 2 del guion) | S/ 46,778.9 M / S/ 312.8 M | **S/ 2,001.8 M / S/ 130.2 M** |
-| Recaudado ordinario / coactivo, acumulado 2016–2025 | — | S/ 15,544.8 M / S/ 820.7 M |
+| Emisión predial 2016–2025 (cierres del KPI de efectividad) | S/ 25,258 M | S/ 25,596.8 M |
+| Recaudado ordinario / coactivo, campaña 2025 (Acto 2 del guion) | S/ 46,778.9 M / S/ 312.8 M | **S/ 1,868.0 M / S/ 124.8 M (6.3 %)** |
+| Recaudado ordinario / coactivo, acumulado 2016–2025 | — | S/ 14,779.2 M / S/ 757.9 M (**4.9 %**) |
+| Peso coactivo con área / sin área coactiva (RENAMU P33A) | — | 5.0 % / 1.3 % |
 | Municipalidades con área de ejecución coactiva (RENAMU P33A), solo censadas | "61 % sin área" | **22.1 % la tiene (414 de 1,874)** |
 | El mismo dato solo entre las que respondieron el cuestionario SISMEPRE 2025 | — | 40.3 % la tiene (59.7 % no), sobre 765 |
 | Municipalidades "No evaluable" por personal tributario | — | 703 de 1,874 censadas |
+
+> Base del peso coactivo: todas las cifras coactivas usan los mismos cierres que la efectividad predial (MES 13 vigente, 2016–2025, sin 2026, sin atípicos y sin casos > 100 %). Sobre toda la recaudación vigente el peso sería 5.0 %, pero el equipo acordó una sola base para que D2, D6 y el documento cuadren entre sí.
 
 > Nota: E tiene casos con efectividad de hasta 21,257 veces la emisión (errores de registro). Por eso la exclusión > 100 % baja su promedio.
 
@@ -62,7 +65,7 @@ El análisis usa los datos abiertos del MEF descargados con **corte al 11/11/202
 1. **Cuadre contable exacto:** el recaudado municipal 2009–2026 (S/ 579,058,362,731.05) cuadra al céntimo entre Bronze, Silver y Gold, conservando los 72,194 extornos negativos.
 2. **Categoría MEF vigente:** de 1,964 entidades, 1,449 tienen categoría vigente (2019 en adelante). Las 36 con letra antigua y las 409 sin registro se identifican por separado para no mezclar esquemas de clasificación.
 3. **Efectividad predial:** entre 2016 y 2025 las municipalidades que reportan en SISMEPRE recaudaron el 60.7 % de lo emitido. La categoría C es la más efectiva (75.1 %) y la F la menos efectiva (28.4 %).
-4. **Cobranza coactiva:** entre 2016 y 2025 el recaudado coactivo fue S/ 820.7 M frente a S/ 15,544.8 M ordinario (5.0 % del recaudado predial). Según RENAMU 2022, solo el 22.1 % de las municipalidades censadas tiene área de ejecución coactiva (414 de 1,874); entre las que respondieron el cuestionario SISMEPRE 2025 la proporción es 40.3 %.
+4. **Cobranza coactiva:** entre 2016 y 2025, en los mismos cierres que miden la efectividad, el recaudado coactivo fue S/ 757.9 M frente a S/ 14,779.2 M ordinario (4.9 % del recaudado predial). En las municipalidades con área de ejecución coactiva ese peso es 5.0 %, y en las que no la tienen apenas 1.3 %. Según RENAMU 2022, solo el 22.1 % de las municipalidades censadas tiene área de ejecución coactiva (414 de 1,874); entre las que respondieron el cuestionario SISMEPRE 2025 la proporción es 40.3 %.
 5. **Capacidad operativa:** 703 de las 1,874 municipalidades censadas no tienen personal tributario exclusivo, por lo que su recaudación por empleado se marca como "No evaluable".
 
 ### Cap. 6.2 — Verificación del entorno Docker
@@ -87,4 +90,4 @@ El pipeline se ejecuta en el contenedor `jupyter/pyspark-notebook` definido en `
 - **Angelina (D5):** filtro A–G con `Categoria_MEF`; efectividad = `Recaudado_KPI / Emision_KPI`.
 - **Sebastián (D3 + Streamlit):** usar `Estado_Personal_Trib` y `Predial_por_Empleado` (nulo = "No evaluable"); filtrar `Tipo_Entidad = "Municipalidad"` en los conteos.
 - **Anthony (D4 + Dash):** leer `mart_municipal_anual`, filtro A–G y excluir mancomunidades con `Tipo_Entidad`.
-- **Jack (D6, pendiente en Power BI Desktop):** filtro coactivo con `P33A`, filtro A–G, pregunta de negocio y el Acto 2 con las cifras de la sección 3.
+- **Jack (D6, ya armado por Sebastián en el PBIX V3):** ajustes de `GUIA_D6_POWERBI.pdf` (año con `dim_tiempo`, 22.1 % sobre censadas, dispersión con el peso coactivo, columnas A–G) y los Actos 2 y 3 con las cifras de la sección 3.
