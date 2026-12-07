@@ -18,8 +18,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 MARTS_DIR = PROJECT_ROOT / "gold_marts"
 GEOJSON_PATH = PROJECT_ROOT / "assets" / "peru_departamentos.geojson"
 
-df_rubro = pd.read_parquet(MARTS_DIR / "mart_depto_rubro_anual")
+df_rubro = pd.read_parquet(MARTS_DIR / "mart_municipal_anual")
 df_rubro = df_rubro[df_rubro["Cod_Departamento"].isin([f"{i:02d}" for i in range(1, 26)])].copy()
+df_rubro = df_rubro[df_rubro["Tipo_Entidad"] == "Municipalidad"].copy()
 
 with open(GEOJSON_PATH, "r", encoding="utf-8") as f:
     PERU_GEOJSON = json.load(f)
@@ -27,6 +28,7 @@ with open(GEOJSON_PATH, "r", encoding="utf-8") as f:
 ANIOS = sorted(df_rubro["Anio"].dropna().unique().tolist())
 TIPOS = sorted(df_rubro["Tipo_Municipalidad"].dropna().unique().tolist())
 REGIONES = sorted([r for r in df_rubro["Region_Natural"].dropna().unique() if r != "Sin Dato"])
+CATEGORIAS_ATM = sorted(df_rubro["Categoria_MEF"].dropna().unique().tolist())
 
 app = dash.Dash(__name__, external_stylesheets=[dbc.themes.FLATLY])
 app.title = "MEF Municipal | Mapa Territorial y Autonomía Fiscal"
@@ -39,6 +41,12 @@ app.layout = dbc.Container(
                 html.P(
                     "Gobiernos Locales (NIVEL_GOBIERNO = 'M') | Ingresos Propios (Rubros 08 + 09) vs. Transferencias (Rubros 07 + 18)",
                     style={"margin": "4px 0 0 0", "opacity": 0.9},
+                ),
+                html.P(
+                    "Pregunta de negocio: ¿qué municipalidades dependen más de las transferencias del Estado "
+                    "(FONCOMUN y Canon/Regalías, rubros 07+18) que de su propia recaudación (08+09), y cómo se "
+                    "relaciona esa dependencia con su Categoría MEF de capacidad tributaria (A–G)?",
+                    style={"margin": "10px 0 0 0", "opacity": 0.95, "fontStyle": "italic", "fontSize": "0.95rem"},
                 ),
             ],
             style={
@@ -62,9 +70,18 @@ app.layout = dbc.Container(
                                         id="filtro-anios",
                                         min=int(min(ANIOS)),
                                         max=int(max(ANIOS)),
-                                        value=[max(2016, int(min(ANIOS))), int(max(ANIOS))],
-                                        marks={int(a): str(a) for a in ANIOS[::3]},
+                                        value=[2009, 2025],
+                                        marks={
+                                            **{int(a): str(a) for a in ANIOS[::3]},
+                                            int(max(ANIOS)): f"{int(max(ANIOS))}*",
+                                        },
                                         step=1,
+                                    ),
+                                    html.Small(
+                                        "2026 (*) es un año parcial (SIAF: ene-nov) y queda fuera del rango por "
+                                        "defecto, pero se puede seleccionar manualmente.",
+                                        className="text-muted",
+                                        style={"display": "block", "marginTop": "2px"},
                                     ),
                                     html.Label("Tipo de Municipalidad", className="fw-bold mt-4"),
                                     dcc.Dropdown(
@@ -79,6 +96,19 @@ app.layout = dbc.Container(
                                         options=[{"label": r, "value": r} for r in REGIONES],
                                         value=REGIONES,
                                         multi=True,
+                                    ),
+                                    html.Label("Categoría MEF (A–G)", className="fw-bold mt-3"),
+                                    dcc.Dropdown(
+                                        id="filtro-atm",
+                                        options=[{"label": c, "value": c} for c in CATEGORIAS_ATM],
+                                        value=CATEGORIAS_ATM,
+                                        multi=True,
+                                    ),
+                                    html.Small(
+                                        "Categoría MEF vigente (≥ 2019). Incluye 'Sin categoría vigente' y "
+                                        "'Sin categoría (no registrado en SISMEPRE)'. Mancomunidades excluidas.",
+                                        className="text-muted",
+                                        style={"display": "block", "marginTop": "4px"},
                                     ),
                                     html.Label("Métrica del Mapa", className="fw-bold mt-3"),
                                     dcc.RadioItems(
@@ -123,8 +153,9 @@ app.layout = dbc.Container(
             ]
         ),
         html.P(
-            "Fuente: MEF — Transparencia Económica (Consulta Amigable), Gold Marts PySpark | "
-            "Filtro NIVEL_GOBIERNO = 'M' | Actualizado: 27/11/2026",
+            "Fuente: MEF — Transparencia Económica (Consulta Amigable) y SISMEPRE, Gold Marts PySpark "
+            "(mart_municipal_anual) | Filtro NIVEL_GOBIERNO = 'M' | Rango por defecto 2009–2025 | "
+            f"Corte de datos: 11/11/2026",
             className="text-muted",
             style={"fontSize": "0.8rem", "marginTop": "16px", "textAlign": "center"},
         ),
@@ -145,21 +176,21 @@ app.layout = dbc.Container(
         Input("filtro-anios", "value"),
         Input("filtro-tipo", "value"),
         Input("filtro-region", "value"),
+        Input("filtro-atm", "value"),
         Input("metrica-mapa", "value"),
     ],
 )
-def actualizar_tablero(rango_anios, tipos_sel, regiones_sel, metrica):
+def actualizar_tablero(rango_anios, tipos_sel, regiones_sel, atm_sel, metrica):
     tipos_sel = tipos_sel or TIPOS
     regiones_sel = regiones_sel or REGIONES
+    atm_sel = atm_sel or CATEGORIAS_ATM
 
     dff = df_rubro[
         (df_rubro["Anio"].between(rango_anios[0], rango_anios[1]))
         & (df_rubro["Tipo_Municipalidad"].isin(tipos_sel))
         & (df_rubro["Region_Natural"].isin(regiones_sel))
+        & (df_rubro["Categoria_MEF"].isin(atm_sel))
     ].copy()
-
-    dff["Ingresos_Propios"] = dff["Recaudado"].where(dff["RUBRO"].isin(["08", "09"]), 0.0)
-    dff["Transferencias"] = dff["Recaudado"].where(dff["RUBRO"].isin(["07", "18"]), 0.0)
 
     rec_tot = dff["Recaudado"].sum()
     pim_tot = dff["PIM"].sum()
@@ -230,17 +261,23 @@ def actualizar_tablero(rango_anios, tipos_sel, regiones_sel, metrica):
         height=460,
     )
 
-    serie = dff.groupby("Anio", as_index=False)[["Recaudado", "Ingresos_Propios", "Transferencias"]].sum().sort_values("Anio")
+    serie = (
+        dff.groupby(["Anio", "Anio_Etiqueta"], as_index=False)[["Recaudado", "Ingresos_Propios", "Transferencias"]]
+        .sum()
+        .sort_values("Anio")
+    )
     serie["Autonomia_Pct"] = (serie["Ingresos_Propios"] / serie["Recaudado"].replace(0, pd.NA) * 100.0).fillna(0.0)
     fig_ts = px.line(
         serie,
-        x="Anio",
+        x="Anio_Etiqueta",
         y="Autonomia_Pct",
         markers=True,
         title="Evolución Histórica de la Autonomía Fiscal Municipal (%)",
         color_discrete_sequence=[PRIMARY],
     )
-    fig_ts.update_layout(yaxis_title="% Ingresos Propios (08+09)", template="plotly_white", height=320)
+    fig_ts.update_layout(
+        xaxis_title="Año", yaxis_title="% Ingresos Propios (08+09)", template="plotly_white", height=320
+    )
 
     return kpis, fig_map, fig_bar, fig_ts
 
