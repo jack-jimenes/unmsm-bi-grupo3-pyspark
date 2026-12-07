@@ -1,6 +1,7 @@
 """Visor Streamlit: Capacidad Operativa RRHH/TIC, Madurez ATM y Cobranza Coactiva Municipal."""
 
 from pathlib import Path
+import math
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -61,6 +62,62 @@ st.markdown(
 )
 
 MARTS_DIR = Path(__file__).resolve().parents[2] / "gold_marts"
+GOLD_DIR = MARTS_DIR.parent / "gold"
+
+
+def clave_entidad(valores: pd.Series) -> pd.Series:
+    return valores.astype("string").str.strip().str.replace(r"\.0$", "", regex=True)
+
+
+def clasificar_coactiva(valores: pd.Series) -> pd.Series:
+    codigos = pd.to_numeric(valores, errors="coerce")
+    respuesta = pd.Series("Sin dato", index=valores.index, dtype="object")
+    codigos_presentes = set(codigos.dropna().unique())
+    if 2 in codigos_presentes or 3 in codigos_presentes:
+        respuesta.loc[codigos.isin([1, 2])] = "Con coactivo"
+        respuesta.loc[codigos.eq(3)] = "Sin coactivo"
+    else:
+        respuesta.loc[codigos.eq(1)] = "Con coactivo"
+        respuesta.loc[codigos.eq(0)] = "Sin coactivo"
+    return respuesta
+
+
+@st.cache_data
+def cargar_efectividad_gold() -> pd.DataFrame:
+    datos = pd.read_parquet(GOLD_DIR / "fact_metas_estadistica_atm")
+    if "SEC_EJEC" not in datos.columns:
+        dimension = pd.read_parquet(GOLD_DIR / "dim_entidad_municipalidad")
+        dimension = dimension[["SK_Municipalidad", "SEC_EJEC"]].drop_duplicates()
+        if dimension["SK_Municipalidad"].duplicated().any():
+            raise ValueError("Dimensión de entidades no única")
+        datos = datos.merge(dimension, on="SK_Municipalidad", how="left", validate="many_to_one")
+    campos = [
+        "SEC_EJEC", "ANO_ESTADISTICA", "MES_ESTADISTICA", "VIG_EMISION",
+        "Ind_Outlier_Emision", "Es_Anio_Parcial", "Ind_Efectividad_Mayor_100",
+        "Monto_Emision_Predial", "Monto_Recaudado_Ord", "Monto_Recaudado_Coact",
+    ]
+    faltantes = set(campos) - set(datos.columns)
+    if faltantes:
+        raise ValueError(f"Columnas de cierre no disponibles: {sorted(faltantes)}")
+    numero = lambda nombre: pd.to_numeric(datos[nombre], errors="coerce")
+    validos = (
+        numero("ANO_ESTADISTICA").between(2016, 2025)
+        & numero("MES_ESTADISTICA").eq(13)
+        & numero("VIG_EMISION").eq(1)
+        & numero("Ind_Outlier_Emision").eq(0)
+        & numero("Es_Anio_Parcial").eq(0)
+        & numero("Ind_Efectividad_Mayor_100").eq(0)
+        & numero("Monto_Emision_Predial").gt(0)
+    )
+    datos = datos.loc[validos, [
+        "SEC_EJEC", "ANO_ESTADISTICA", "Monto_Emision_Predial",
+        "Monto_Recaudado_Ord", "Monto_Recaudado_Coact",
+    ]].copy()
+    datos["_sec"] = clave_entidad(datos["SEC_EJEC"])
+    for campo in ("Monto_Emision_Predial", "Monto_Recaudado_Ord", "Monto_Recaudado_Coact"):
+        datos[campo] = pd.to_numeric(datos[campo], errors="coerce").fillna(0)
+    return datos
+
 
 
 @st.cache_data
@@ -81,6 +138,13 @@ except Exception as exc:
     )
     st.stop()
 
+if "Categoria_MEF" not in df_muni.columns or "Tipo_Entidad" not in df_muni.columns:
+    st.error("Los datamarts no contienen la clasificación municipal requerida.")
+    st.stop()
+
+df_muni["Area_Coactiva_RENAMU"] = clasificar_coactiva(df_muni["P33A"])
+df_muni.loc[df_muni["Tipo_Entidad"].eq("Mancomunidad"), "Area_Coactiva_RENAMU"] = "No aplica"
+
 st.markdown(
     """
     <div class="main-banner">
@@ -94,14 +158,19 @@ st.markdown(
 )
 
 # ======================== SIDEBAR FILTROS ========================
+
 st.sidebar.header("Filtros Municipales")
 anios = sorted(df_muni["Anio"].dropna().unique().tolist())
 rango_anios = st.sidebar.slider(
     "Rango de Años (SIAF)",
     min_value=int(min(anios)),
     max_value=int(max(anios)),
-    value=(max(2016, int(min(anios))), int(max(anios))),
+    value=(
+        max(2009, int(min(anios))),
+        min(2025, int(max(anios)))
+    ),
 )
+
 
 deptos = sorted([d for d in df_muni["Departamento"].dropna().unique() if d != "Sin Dato"])
 deptos_sel = st.sidebar.multiselect("Departamento (25)", deptos, default=deptos)
@@ -111,15 +180,20 @@ regiones_sel = st.sidebar.multiselect("Región Natural", regiones, default=regio
 
 tipos = sorted(df_muni["Tipo_Municipalidad"].dropna().unique().tolist())
 tipos_sel = st.sidebar.multiselect("Tipo de Municipalidad", tipos, default=tipos)
-
-tramos = sorted(df_muni["Clasificacion_ATM"].fillna("Sin Tramo").unique().tolist())
-tramos_sel = st.sidebar.multiselect("Clasificación ATM (Tramo)", tramos, default=tramos)
-
+tramos = [
+    categoria for categoria in "ABCDEFG"
+    if categoria in df_muni["Categoria_MEF"].dropna().unique()
+]
+tramos_sel = st.sidebar.multiselect(
+    "Categoría MEF (A–G)",
+    options=tramos,
+    default=tramos
+)
 st.sidebar.markdown("---")
 st.sidebar.subheader("Capacidades Operativas (RENAMU)")
 filtro_coactiva = st.sidebar.radio(
-    "Área Coactiva Activa (P33A)",
-    options=["Todas", "Con Coactivo (1)", "Sin Coactivo (0)"],
+    "Área de ejecución coactiva (P33A)",
+    options=["Todas", "Con coactivo", "Sin coactivo"],
     index=0,
 )
 filtro_sw = st.sidebar.radio(
@@ -131,38 +205,38 @@ filtro_sw = st.sidebar.radio(
 # ======================== APLICACIÓN DE FILTROS ========================
 mask_muni = (
     (df_muni["Anio"].between(rango_anios[0], rango_anios[1]))
+    & (df_muni["Tipo_Entidad"].eq("Municipalidad"))
     & (df_muni["Departamento"].isin(deptos_sel))
     & (df_muni["Region_Natural"].isin(regiones_sel))
     & (df_muni["Tipo_Municipalidad"].isin(tipos_sel))
-    & (df_muni["Clasificacion_ATM"].fillna("Sin Tramo").isin(tramos_sel))
+    & (df_muni["Categoria_MEF"].isin(tramos_sel))
 )
 
-if filtro_coactiva == "Con Coactivo (1)":
-    mask_muni &= df_muni["P33A"].fillna(0) == 1
-elif filtro_coactiva == "Sin Coactivo (0)":
-    mask_muni &= df_muni["P33A"].fillna(0) == 0
+if filtro_coactiva != "Todas":
+    mask_muni &= df_muni["Area_Coactiva_RENAMU"].eq(filtro_coactiva)
 
 if "Software_Tributario" in df_muni.columns:
     if filtro_sw == "Con Software (1)":
-        mask_muni &= df_muni["Software_Tributario"].fillna(0) == 1
+        mask_muni &= pd.to_numeric(df_muni["Software_Tributario"], errors="coerce").eq(1)
     elif filtro_sw == "Registro Manual (0)":
-        mask_muni &= df_muni["Software_Tributario"].fillna(0) == 0
+        mask_muni &= pd.to_numeric(df_muni["Software_Tributario"], errors="coerce").eq(0)
 
 df_m_f = df_muni[mask_muni].copy()
 
-mask_mad = (
-    (df_mad["Region_Natural"].isin(regiones_sel))
-    & (df_mad["Tipo_Municipalidad"].isin(tipos_sel))
-    & (df_mad["Clasificacion_ATM"].fillna("Sin Tramo").isin(tramos_sel))
-)
-if "Departamento" in df_mad.columns:
-    mask_mad &= df_mad["Departamento"].isin(deptos_sel)
-if filtro_coactiva == "Con Coactivo (1)":
-    mask_mad &= df_mad["Tiene_Coactivo_Activo"].fillna(0) == 1
-elif filtro_coactiva == "Sin Coactivo (0)":
-    mask_mad &= df_mad["Tiene_Coactivo_Activo"].fillna(0) == 0
-
-df_mad_f = df_mad[mask_mad].copy()
+referencia_municipal = df_m_f.sort_values("Anio").drop_duplicates("SEC_EJEC", keep="last")
+referencia_municipal = referencia_municipal.assign(
+    _sec=clave_entidad(referencia_municipal["SEC_EJEC"])
+).drop_duplicates("_sec", keep="last").set_index("_sec")
+claves_mad = clave_entidad(df_mad["SEC_EJEC"])
+df_mad["Categoria_MEF"] = claves_mad.map(referencia_municipal["Categoria_MEF"])
+df_mad["Area_Coactiva_RENAMU"] = claves_mad.map(referencia_municipal["Area_Coactiva_RENAMU"])
+mask_mad = claves_mad.isin(referencia_municipal.index)
+df_mad_f = df_mad.loc[mask_mad].copy()
+df_mad_f = df_mad_f.loc[
+    pd.to_numeric(df_mad_f["ANO_APLICACION"], errors="coerce").between(
+        rango_anios[0], rango_anios[1]
+    )
+].copy()
 
 # ======================== CÁLCULO DE KPIs ========================
 df_m_unique = df_m_f.drop_duplicates(subset=["SEC_EJEC"]).copy()
@@ -170,11 +244,19 @@ n_munis = df_m_unique["SEC_EJEC"].nunique()
 rec_tot_m = df_m_f["Recaudado"].sum() / 1e6
 rec_pred_m = df_m_f["Recaudado_Predial"].sum() / 1e6
 
-pers_atm = df_m_unique["P32_1_T_Personal_Trib"].fillna(0).sum()
-pers_total = df_m_unique["Personal_Total"].fillna(0).sum()
-pct_pers_atm = (pers_atm / pers_total * 100.0) if pers_total > 0 else 0.0
+personal = pd.to_numeric(df_m_unique["P32_1_T_Personal_Trib"], errors="coerce")
+evaluables = personal.gt(0)
+if "Estado_Personal_Trib" in df_m_unique.columns:
+    evaluables &= df_m_unique["Estado_Personal_Trib"].eq("Evaluable")
+pers_atm = personal.loc[evaluables].sum()
+pers_total = pd.to_numeric(df_m_unique["Personal_Total"], errors="coerce").sum()
+pct_pers_atm = (pers_atm / pers_total * 100.0) if pers_total > 0 else math.nan
 
-rec_por_emp = (df_m_f["Recaudado_Predial"].sum() / pers_atm / 1e3) if pers_atm > 0 else 0.0
+ids_evaluables = set(clave_entidad(df_m_unique.loc[evaluables, "SEC_EJEC"]))
+predial_evaluable = df_m_f.loc[
+    clave_entidad(df_m_f["SEC_EJEC"]).isin(ids_evaluables), "Recaudado_Predial"
+].sum()
+rec_por_emp = (predial_evaluable / pers_atm / 1e3) if pers_atm > 0 else math.nan
 tic_prom = df_m_unique["Indice_TIC_Rentas"].fillna(0).mean() if n_munis > 0 else 0.0
 pct_catastro = (
     (df_m_unique["Catastro_Urbano"].fillna(0).mean() * 100.0)
@@ -182,8 +264,8 @@ pct_catastro = (
     else 0.0
 )
 
-munis_con_coac = int(df_m_unique["P33A"].fillna(0).sum())
-munis_sin_coac = max(0, n_munis - munis_con_coac)
+munis_con_coac = int(df_m_unique["Area_Coactiva_RENAMU"].eq("Con coactivo").sum())
+munis_sin_coac = int(df_m_unique["Area_Coactiva_RENAMU"].eq("Sin coactivo").sum())
 pct_coac = (munis_con_coac / n_munis * 100.0) if n_munis > 0 else 0.0
 
 # ======================== KPI CARDS (6 TARJETAS) ========================
@@ -191,10 +273,10 @@ c1, c2, c3, c4, c5, c6 = st.columns(6)
 kpis = [
     (c1, "Municipalidades", f"{n_munis:,}", f"Sin coactiva: {munis_sin_coac:,}"),
     (c2, "Recaudado SIAF", f"S/ {rec_tot_m:,.1f} M", f"Predial: S/ {rec_pred_m:,.1f} M"),
-    (c3, "Personal ATM (P32_1_T)", f"{int(pers_atm):,}", f"{pct_pers_atm:.1f}% de {int(pers_total):,} tot."),
-    (c4, "Predial / Empleado ATM", f"S/ {rec_por_emp:,.1f} K", "Meta Verde: > S/ 50k"),
+    (c3, "Personal ATM (P32_1_T)", f"{int(pers_atm):,}", f"{pct_pers_atm:.1f}% de {int(pers_total):,} tot." if pd.notna(pct_pers_atm) else "No evaluable"),
+    (c4, "Predial / Empleado ATM", f"S/ {rec_por_emp:,.1f} K" if pd.notna(rec_por_emp) else "No evaluable", "Meta Verde: > S/ 50k"),
     (c5, "Índice TIC Rentas", f"{tic_prom:.1f}%", f"Catastro P17_8: {pct_catastro:.1f}%"),
-    (c6, "Cobertura Coactiva", f"{pct_coac:.1f}%", f"{munis_con_coac:,} munis (P33A=1)"),
+    (c6, "Cobertura Coactiva", f"{pct_coac:.1f}%", f"{munis_con_coac:,} munis (P33A)"),
 ]
 for col_ui, label, val, sub in kpis:
     with col_ui:
@@ -300,29 +382,26 @@ with tab2:
         st.info("No hay datos de cuestionarios ATM para los filtros seleccionados.")
     else:
         df_mad_rango = df_mad_f[df_mad_f["ANO_APLICACION"].between(rango_anios[0], rango_anios[1])].copy()
-        if len(df_mad_rango) == 0:
-            df_mad_rango = df_mad_f.copy()
-
         anios_con_saldo = df_mad_rango[df_mad_rango["Monto_Saldo_Ord"].fillna(0) > 0]["ANO_APLICACION"].unique()
         anio_camp = int(max(anios_con_saldo)) if len(anios_con_saldo) > 0 else int(df_mad_rango["ANO_APLICACION"].max())
 
         df_camp = df_mad_rango[df_mad_rango["ANO_APLICACION"] == anio_camp].copy()
         tramo_res = (
-            df_camp.groupby("Clasificacion_ATM", as_index=False)
+            df_camp.groupby("Categoria_MEF", as_index=False)
             .agg(
                 Municipalidades=("SEC_EJEC", "nunique"),
                 Madurez_Prom=("Puntaje_Madurez_ATM", "mean"),
-                Pct_Coactivo=("Tiene_Coactivo_Activo", lambda s: s.mean() * 100),
+                Pct_Coactivo=("Area_Coactiva_RENAMU", lambda s: s.eq("Con coactivo").mean() * 100),
                 Pct_Sistema=("Tiene_Sistema_Rentas", lambda s: s.mean() * 100),
                 Saldo_Moroso_M=("Monto_Saldo_Ord", lambda s: s.sum() / 1e6),
             )
-            .sort_values("Clasificacion_ATM")
+            .sort_values("Categoria_MEF")
         )
         c_left, c_right = st.columns(2)
         with c_left:
             fig_mad = go.Figure()
             fig_mad.add_trace(go.Bar(
-                x=tramo_res["Clasificacion_ATM"],
+                x=tramo_res["Categoria_MEF"],
                 y=tramo_res["Madurez_Prom"],
                 name="Madurez ATM (0-100)",
                 marker_color=PRIMARY,
@@ -330,51 +409,71 @@ with tab2:
                 textposition="outside",
             ))
             fig_mad.add_trace(go.Scatter(
-                x=tramo_res["Clasificacion_ATM"],
+                x=tramo_res["Categoria_MEF"],
                 y=tramo_res["Pct_Coactivo"],
-                name="% Con Coactivo Activo",
+                name="% Con Coactivo",
                 mode="lines+markers",
                 line=dict(color=RED, width=3),
             ))
             fig_mad.update_layout(
-                title=f"Madurez Institucional y Cobertura Coactiva por Tramo ATM ({anio_camp})",
+                title=f"Madurez Institucional y Cobertura Coactiva por Categoría MEF ({anio_camp})",
                 yaxis_title="Puntaje / %",
                 template="plotly_white",
             )
             st.plotly_chart(fig_mad, use_container_width=True)
 
         with c_right:
-            mask_tramo = (
-                df_tramo["Region_Natural"].isin(regiones_sel)
-                & df_tramo["Tipo_Municipalidad"].isin(tipos_sel)
-            )
-            if "Anio" in df_tramo.columns:
-                mask_tramo &= df_tramo["Anio"].between(rango_anios[0], rango_anios[1])
+            if (GOLD_DIR / "fact_metas_estadistica_atm").exists():
+                try:
+                    cierres = cargar_efectividad_gold()
+                    cierres = cierres.loc[
+                        pd.to_numeric(cierres["ANO_ESTADISTICA"], errors="coerce").between(
+                            max(2016, rango_anios[0]), min(2025, rango_anios[1])
+                        )
+                    ].copy()
+                    categorias = referencia_municipal[["Categoria_MEF"]].copy()
+                    cierres = cierres.merge(
+                        categorias, left_on="_sec", right_index=True,
+                        how="inner", validate="many_to_one"
+                    )
+                    if not cierres.empty:
+                        cierres["Recaudado_KPI"] = (
+                            cierres["Monto_Recaudado_Ord"] + cierres["Monto_Recaudado_Coact"]
+                        )
+                        df_ef = (
+                            cierres.groupby("Categoria_MEF", as_index=False)[
+                                ["Monto_Emision_Predial", "Recaudado_KPI"]
+                            ].sum().sort_values("Categoria_MEF")
+                        )
+                        df_ef["Efectividad_Pct"] = (
+                            df_ef["Recaudado_KPI"]
+                            / df_ef["Monto_Emision_Predial"].replace(0, float("nan"))
+                            * 100
+                        )
+                        fig_ef = px.bar(
+                            df_ef,
+                            x="Categoria_MEF",
+                            y="Efectividad_Pct",
+                            text=df_ef["Efectividad_Pct"].map(lambda v: f"{v:.1f}%"),
+                            title=f"Efectividad de Cobranza Predial (Ord + Coact / Emisión) ({max(2016, rango_anios[0])}–{min(2025, rango_anios[1])})",
+                            color_discrete_sequence=[TEAL],
+                        )
+                        fig_ef.update_layout(yaxis_title="% Efectividad", template="plotly_white")
+                        st.plotly_chart(fig_ef, use_container_width=True)
+                    else:
+                        st.info("No hay datos de efectividad para los filtros seleccionados.")
+                except (OSError, KeyError, ValueError):
+                    st.info("Datos de efectividad no disponibles.")
+            else:
+                st.info("Datos de efectividad no disponibles.")
 
-            df_ef = (
-                df_tramo[mask_tramo]
-                .groupby("Clasificacion_ATM", as_index=False)[["Emision_Predial", "Recaudado_Ord", "Recaudado_Coact"]]
-                .sum()
-            )
-            df_ef["Efectividad_Pct"] = ((df_ef["Recaudado_Ord"] + df_ef["Recaudado_Coact"]) / df_ef["Emision_Predial"].replace(0, pd.NA)) * 100
-            fig_ef = px.bar(
-                df_ef.sort_values("Clasificacion_ATM"),
-                x="Clasificacion_ATM",
-                y="Efectividad_Pct",
-                text=df_ef.sort_values("Clasificacion_ATM")["Efectividad_Pct"].fillna(0).map(lambda v: f"{v:.1f}%"),
-                title=f"Efectividad de Cobranza Predial (Ord + Coact / Emisión) ({rango_anios[0]}–{rango_anios[1]})",
-                color_discrete_sequence=[TEAL],
-            )
-            fig_ef.update_layout(yaxis_title="% Efectividad", template="plotly_white")
-            st.plotly_chart(fig_ef, use_container_width=True)
-
-        # Gráfico inferior Dashboard 6: Saldo Moroso Ordinario por Tramo ATM
+        # Gráfico inferior Dashboard 6: Saldo Moroso Ordinario por Categoría MEF
         fig_mora = px.bar(
             tramo_res,
-            x="Clasificacion_ATM",
+            x="Categoria_MEF",
             y="Saldo_Moroso_M",
             text=tramo_res["Saldo_Moroso_M"].map(lambda v: f"S/ {v:,.1f} M"),
-            title=f"Saldo Moroso Predial Ordinario Acumulado por Tramo ATM (Cierre {anio_camp})",
+            title=f"Saldo Moroso Predial Ordinario Acumulado por Categoría MEF (Cierre {anio_camp})",
             color_discrete_sequence=[RED],
         )
         fig_mora.update_layout(yaxis_title="Millones de S/", template="plotly_white")
@@ -389,7 +488,7 @@ with tab3:
 
     cols_group = [
         "SEC_EJEC", "Nombre_Municipalidad", "Departamento", "Region_Natural",
-        "Tipo_Municipalidad", "Clasificacion_ATM", "P32_1_T_Personal_Trib",
+        "Tipo_Municipalidad", "Categoria_MEF", "P32_1_T_Personal_Trib",
         "Personal_Total", "Indice_TIC_Rentas", "P33A",
     ]
     tabla = (
@@ -401,11 +500,15 @@ with tab3:
     tabla["Predial_por_Emp_K"] = tabla.apply(
         lambda r: (r["Recaudado_Predial"] / r["P32_1_T_Personal_Trib"] / 1e3)
         if pd.notna(r["P32_1_T_Personal_Trib"]) and r["P32_1_T_Personal_Trib"] > 0
-        else 0.0,
+        else math.nan,
         axis=1,
     )
 
     def semaforo_prod(val: float) -> str:
+        if pd.isna(val):
+            return "No evaluable"
+        if rango_anios[0] != rango_anios[1]:
+            return "No aplica"
         if val > 50:
             return "🟢 Verde (>S/ 50k)"
         if val >= 20:
@@ -417,8 +520,8 @@ with tab3:
     if busqueda.strip():
         q = busqueda.strip().lower()
         tabla = tabla[
-            tabla["Nombre_Municipalidad"].astype(str).str.lower().str.contains(q, na=False)
-            | tabla["SEC_EJEC"].astype(str).str.contains(q, na=False)
+            tabla["Nombre_Municipalidad"].astype(str).str.lower().str.contains(q, na=False, regex=False)
+            | tabla["SEC_EJEC"].astype(str).str.contains(q, na=False, regex=False)
         ]
 
     st.caption(f"Mostrando {min(len(tabla), 150)} de {len(tabla):,} municipalidades filtradas.")
