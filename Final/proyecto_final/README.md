@@ -24,3 +24,13 @@ Descargar desde [Examen Final - Google Drive](https://drive.google.com/drive/fol
 - **Visores Streamlit / Dash (Sebastian, Anthony):** extraer **solo `gold_marts/`** (`2.18 MB`) en `Final/proyecto_final/gold_marts/`. El código de visores (`visores/streamlit_app/`, `visores/dash_app/`) se sube vía **Pull Request a `develop` en GitHub**.
 - **Documentación Final (Anthony Yucra):** editar en línea el Google Doc **`Examen Final Documentación`** dentro del Drive del Examen Final.
 - **Pipeline Completo (Solo Jack):** conserva `raw/`, `bronze/`, `silver/`, `gold/`, `gold_marts/` y `audit/`.
+
+### Fuente de datos del gráfico de efectividad
+
+El gráfico de efectividad de cobranza predial del visor Streamlit consulta directamente los archivos Parquet de la capa Gold, específicamente `gold/fact_metas_estadistica_atm`, utilizando la dimensión municipal cuando es necesario relacionar las entidades.
+
+El indicador considera cierres anuales del mes estadístico 13 para el período 2016–2025, aplicando los criterios de elegibilidad establecidos para la emisión y recaudación predial.
+
+Los demás indicadores municipales utilizan los datamarts correspondientes de `gold_marts/`.
+
+Para ejecutar correctamente el visor se requiere disponer tanto de la carpeta `gold/` como de `gold_marts/` de la versión S16.
