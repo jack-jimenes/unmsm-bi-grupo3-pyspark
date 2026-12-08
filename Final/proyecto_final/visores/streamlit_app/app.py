@@ -6,6 +6,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
+from packaging.version import Version
 
 st.set_page_config(
     page_title="MEF Municipal | RRHH, TIC y Madurez Coactiva",
@@ -63,6 +64,12 @@ st.markdown(
 
 MARTS_DIR = Path(__file__).resolve().parents[2] / "gold_marts"
 GOLD_DIR = MARTS_DIR.parent / "gold"
+
+ANCHO_COMPLETO = (
+    {"width": "stretch"}
+    if Version(st.__version__) >= Version("1.50.0")
+    else {"use_container_width": True}
+)
 
 
 def clave_entidad(valores: pd.Series) -> pd.Series:
@@ -138,11 +145,21 @@ except Exception as exc:
     )
     st.stop()
 
-if "Categoria_MEF" not in df_muni.columns or "Tipo_Entidad" not in df_muni.columns:
-    st.error("Los datamarts no contienen la clasificación municipal requerida.")
+columnas_requeridas = {"Categoria_MEF", "Tipo_Entidad", "Estado_Censal", "P33A"}
+columnas_faltantes = columnas_requeridas - set(df_muni.columns)
+if columnas_faltantes:
+    st.error(f"Faltan columnas del datamart municipal S16: {sorted(columnas_faltantes)}")
     st.stop()
 
+estado_censal = df_muni["Estado_Censal"].astype("string").str.strip()
+df_muni["_Es_Censada_RENAMU"] = estado_censal.eq("Censado RENAMU 2022").fillna(False)
 df_muni["Area_Coactiva_RENAMU"] = clasificar_coactiva(df_muni["P33A"])
+post_censo = (
+    df_muni["Tipo_Entidad"].eq("Municipalidad")
+    & ~df_muni["_Es_Censada_RENAMU"]
+    & pd.to_numeric(df_muni["P33A"], errors="coerce").eq(0)
+)
+df_muni.loc[post_censo, "Area_Coactiva_RENAMU"] = "Sin dato (post-censo)"
 df_muni.loc[df_muni["Tipo_Entidad"].eq("Mancomunidad"), "Area_Coactiva_RENAMU"] = "No aplica"
 
 st.markdown(
@@ -157,7 +174,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ======================== SIDEBAR FILTROS ========================
 
 st.sidebar.header("Filtros Municipales")
 anios = sorted(df_muni["Anio"].dropna().unique().tolist())
@@ -217,7 +233,6 @@ filtro_sw = st.sidebar.radio(
     index=0,
 )
 
-# ======================== APLICACIÓN DE FILTROS ========================
 mask_muni = (
     (df_muni["Anio"].between(rango_anios[0], rango_anios[1]))
     & (df_muni["Tipo_Entidad"].eq("Municipalidad"))
@@ -253,7 +268,6 @@ df_mad_f = df_mad_f.loc[
     )
 ].copy()
 
-# ======================== CÁLCULO DE KPIs ========================
 df_m_unique = df_m_f.drop_duplicates(subset=["SEC_EJEC"]).copy()
 n_munis = df_m_unique["SEC_EJEC"].nunique()
 rec_tot_m = df_m_f["Recaudado"].sum() / 1e6
@@ -296,22 +310,12 @@ pct_catastro = (
     else 0.0
 )
 
-if "Es_Censada" in df_m_unique.columns:
-    marca_censo = df_m_unique["Es_Censada"]
-    censadas = (
-        pd.to_numeric(marca_censo, errors="coerce").eq(1)
-        | marca_censo.astype("string").str.strip().str.lower().isin(
-            ["true", "sí", "si"]
-        )
-    )
-else:
-    censadas = pd.to_numeric(df_m_unique["P33A"], errors="coerce").notna()
+censadas = df_m_unique["_Es_Censada_RENAMU"].fillna(False)
 n_censadas = int(censadas.sum())
 munis_con_coac = int((censadas & df_m_unique["Area_Coactiva_RENAMU"].eq("Con coactivo")).sum())
 munis_sin_coac = int((censadas & df_m_unique["Area_Coactiva_RENAMU"].eq("Sin coactivo")).sum())
 pct_coac = (munis_con_coac / n_censadas * 100.0) if n_censadas > 0 else math.nan
 
-# ======================== KPI CARDS (6 TARJETAS) ========================
 c1, c2, c3, c4, c5, c6 = st.columns(6)
 kpis = [
     (c1, "Municipalidades", f"{n_munis:,}", f"Sin coactiva: {munis_sin_coac:,}"),
@@ -337,7 +341,6 @@ tab1, tab2, tab3 = st.tabs([
     "3. Explorador Municipal",
 ])
 
-# ======================== TAB 1: CAPACIDAD OPERATIVA (D3) ========================
 with tab1:
     df_m_unique["Perfil_Digital"] = df_m_unique.apply(
         lambda r: "Software + Catastro"
@@ -378,7 +381,7 @@ with tab1:
             color_discrete_sequence=[PRIMARY, ACCENT, AMBER],
         )
         fig_dig.update_layout(showlegend=False, yaxis_title="Millones de S/", template="plotly_white")
-        st.plotly_chart(fig_dig, width="stretch")
+        st.plotly_chart(fig_dig, **ANCHO_COMPLETO)
 
     with g2:
         df_reg = (
@@ -397,9 +400,8 @@ with tab1:
             color_discrete_sequence=[PRIMARY, TEAL],
         )
         fig_aut.update_layout(yaxis_title="% Autonomía Fiscal", template="plotly_white")
-        st.plotly_chart(fig_aut, width="stretch")
+        st.plotly_chart(fig_aut, **ANCHO_COMPLETO)
 
-    # Gráfico de dispersión exigido en Dashboard 3: Personal P32 vs Recaudación Predial
     df_disp = muni_tot[(muni_tot["P32_1_T_Personal_Trib"] > 0) & (muni_tot["Recaudado_Predial"] > 0)].copy()
     df_disp["Recaudado_Predial_M"] = df_disp["Recaudado_Predial"] / 1e6
     fig_disp = px.scatter(
@@ -417,9 +419,8 @@ with tab1:
         color_discrete_sequence=[PRIMARY, TEAL, AMBER],
     )
     fig_disp.update_layout(template="plotly_white")
-    st.plotly_chart(fig_disp, width="stretch")
+    st.plotly_chart(fig_disp, **ANCHO_COMPLETO)
 
-# ======================== TAB 2: MADUREZ ATM & COACTIVA (D6) ========================
 with tab2:
     if len(df_mad_f) == 0:
         st.info("No hay datos de cuestionarios ATM para los filtros seleccionados.")
@@ -463,7 +464,7 @@ with tab2:
                 yaxis_title="Puntaje / %",
                 template="plotly_white",
             )
-            st.plotly_chart(fig_mad, width="stretch")
+            st.plotly_chart(fig_mad, **ANCHO_COMPLETO)
 
         with c_right:
             if (GOLD_DIR / "fact_metas_estadistica_atm").exists():
@@ -502,7 +503,7 @@ with tab2:
                             color_discrete_sequence=[TEAL],
                         )
                         fig_ef.update_layout(yaxis_title="% Efectividad", template="plotly_white")
-                        st.plotly_chart(fig_ef, width="stretch")
+                        st.plotly_chart(fig_ef, **ANCHO_COMPLETO)
                     else:
                         st.info("No hay datos de efectividad para los filtros seleccionados.")
                 except (OSError, KeyError, ValueError):
@@ -510,7 +511,6 @@ with tab2:
             else:
                 st.info("Datos de efectividad no disponibles.")
 
-        # Gráfico inferior Dashboard 6: Saldo Moroso Ordinario por Categoría MEF
         fig_mora = px.bar(
             tramo_res,
             x="Categoria_MEF",
@@ -520,9 +520,8 @@ with tab2:
             color_discrete_sequence=[RED],
         )
         fig_mora.update_layout(yaxis_title="Millones de S/", template="plotly_white")
-        st.plotly_chart(fig_mora, width="stretch")
+        st.plotly_chart(fig_mora, **ANCHO_COMPLETO)
 
-# ======================== TAB 3: EXPLORADOR MUNICIPAL ========================
 with tab3:
     busqueda = st.text_input(
         "🔍 Buscar municipalidad por nombre o código SEC_EJEC:",
@@ -532,7 +531,7 @@ with tab3:
     cols_group = [
         "SEC_EJEC", "Nombre_Municipalidad", "Departamento", "Region_Natural",
         "Tipo_Municipalidad", "Categoria_MEF", "P32_1_T_Personal_Trib",
-        "Personal_Total", "Indice_TIC_Rentas", "P33A",
+        "Personal_Total", "Indice_TIC_Rentas", "P33A", "Area_Coactiva_RENAMU",
     ]
     tabla = (
         df_m_f.groupby(cols_group, dropna=False, as_index=False)[["PIM", "Recaudado", "Recaudado_Predial"]]
@@ -575,7 +574,7 @@ with tab3:
         ]
 
     st.caption(f"Mostrando {min(len(tabla), 150)} de {len(tabla):,} municipalidades filtradas.")
-    st.dataframe(tabla.head(150), width="stretch")
+    st.dataframe(tabla.head(150), **ANCHO_COMPLETO)
 
     csv_data = tabla.to_csv(index=False).encode("utf-8-sig")
     st.download_button(
