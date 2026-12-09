@@ -21,7 +21,7 @@ Descargar desde [Examen Final - Google Drive](https://drive.google.com/drive/fol
 
 > **¡No extraigas los `8.83 GB` completos si no vas a re-ejecutar el ETL!** Clona primero el repo desde GitHub y extrae desde `proyecto_final.rar\proyecto_final\` únicamente lo que usa tu frente (sin sobrescribir archivos `.py` ni `.md` del repo):
 - **Power BI (Anyel, Gianpool, Angelina):** extraer **solo `gold/`** (`154.01 MB`) en `Final/proyecto_final/gold/`. Los archivos `.pbix` terminados se suben a **`INTEGRANTES/`** en Google Drive (nunca a GitHub).
-- **Visores Streamlit / Dash (Sebastian, Anthony):** extraer **solo `gold_marts/`** (`2.18 MB`) en `Final/proyecto_final/gold_marts/`. El código de visores (`visores/streamlit_app/`, `visores/dash_app/`) se sube vía **Pull Request a `develop` en GitHub**.
+- **Visores Streamlit / Dash (Sebastian, Anthony):** para ejecutar Streamlit, extraer **`gold/` y `gold_marts/`** de la versión S16 en `Final/proyecto_final/gold/` y `Final/proyecto_final/gold_marts/`, respectivamente. Dash utiliza los datamarts de `gold_marts/`. El código de los visores (`visores/streamlit_app/`, `visores/dash_app/`) se sube mediante **Pull Request a `develop` en GitHub**.
 - **Documentación Final (Anthony Yucra):** editar en línea el Google Doc **`Examen Final Documentación`** dentro del Drive del Examen Final.
 - **Pipeline Completo (Solo Jack):** conserva `raw/`, `bronze/`, `silver/`, `gold/`, `gold_marts/` y `audit/`.
 

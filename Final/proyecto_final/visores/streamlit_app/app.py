@@ -39,6 +39,7 @@ st.markdown(
             padding: 0.85rem 1rem;
             box-shadow: 0 1px 3px rgba(15, 44, 89, 0.08);
             height: 100%;
+            min-height: 114px;
         }}
         .kpi-label {{
             font-size: 0.76rem;
@@ -47,10 +48,11 @@ st.markdown(
             text-transform: uppercase;
         }}
         .kpi-val {{
-            font-size: 1.45rem;
+            font-size: clamp(1.05rem, 1.5vw, 1.35rem);
             color: {PRIMARY};
             font-weight: 700;
             margin-top: 0.2rem;
+            overflow-wrap: anywhere;
         }}
         .kpi-sub {{
             font-size: 0.75rem;
@@ -165,15 +167,14 @@ df_muni.loc[df_muni["Tipo_Entidad"].eq("Mancomunidad"), "Area_Coactiva_RENAMU"] 
 st.markdown(
     """
     <div class="main-banner">
-        <h2 style="margin:0;">🏛️ Observatorio Fiscal Municipal — RRHH, TIC y Cobranza Coactiva</h2>
-        <p style="margin:0.25rem 0 0 0; opacity:0.9;">
-            Cruce SIAF-MEF × RENAMU 2022 × SISMEPRE/ATM | Universo estricto: Gobiernos Locales (NIVEL_GOBIERNO = 'M')
-        </p>
+        <h2 style="margin:0; font-size:clamp(1.05rem, 1.65vw, 1.5rem); line-height:1.4;">¿Cómo influyen el personal tributario, las TIC y la cobranza coactiva en la recaudación y efectividad predial de las municipalidades del Perú?</h2>
+        <p style="margin:0.4rem 0 0 0; opacity:0.9;">Observatorio Fiscal Municipal · SIAF-MEF × RENAMU 2022 × SISMEPRE</p>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
+# ======================== SIDEBAR FILTROS ========================
 
 st.sidebar.header("Filtros Municipales")
 anios = sorted(df_muni["Anio"].dropna().unique().tolist())
@@ -186,6 +187,9 @@ rango_anios = st.sidebar.slider(
         min(2025, int(max(anios)))
     ),
 )
+if rango_anios[0] <= 2026 <= rango_anios[1]:
+    st.sidebar.info("2026 es un año parcial (enero–noviembre en SIAF). La efectividad predial se calcula con cierres elegibles de 2016–2025.")
+
 anios_productividad = [
     int(anio) for anio in anios
     if rango_anios[0] <= int(anio) <= rango_anios[1]
@@ -200,14 +204,24 @@ anio_productividad = st.sidebar.selectbox(
 )
 
 
-deptos = sorted([d for d in df_muni["Departamento"].dropna().unique() if d != "Sin Dato"])
-deptos_sel = st.sidebar.multiselect("Departamento (25)", deptos, default=deptos)
+deptos = sorted([
+    d for d in df_muni["Departamento"].dropna().unique()
+    if str(d).strip().casefold() not in {
+        "sin dato", "sin ubigeo registrado", "sin ubigeo"
+    }
+])
+deptos_sel = st.sidebar.multiselect("Departamento", deptos, default=deptos)
 
 regiones = sorted([r for r in df_muni["Region_Natural"].dropna().unique() if r != "Sin Dato"])
 regiones_sel = st.sidebar.multiselect("Región Natural", regiones, default=regiones)
 
-tipos = sorted(df_muni["Tipo_Municipalidad"].dropna().unique().tolist())
-tipos_sel = st.sidebar.multiselect("Tipo de Municipalidad", tipos, default=tipos)
+tipos = sorted([
+    t for t in df_muni.loc[
+        df_muni["Tipo_Entidad"].eq("Municipalidad"), "Tipo_Municipalidad"
+    ].dropna().unique()
+    if "mancomunidad" not in str(t).strip().casefold()
+])
+tipos_sel = st.sidebar.multiselect("Tipo de municipalidad", tipos, default=tipos)
 categorias_disponibles = set(df_muni["Categoria_MEF"].dropna().unique())
 orden_categorias = [
     "A", "B", "C", "D", "E", "F", "G",
@@ -223,20 +237,28 @@ tramos_sel = st.sidebar.multiselect(
 st.sidebar.markdown("---")
 st.sidebar.subheader("Capacidades Operativas (RENAMU)")
 filtro_coactiva = st.sidebar.radio(
-    "Área de ejecución coactiva (P33A)",
+    "Área de ejecución coactiva",
     options=["Todas", "Con coactivo", "Sin coactivo"],
     index=0,
 )
 filtro_sw = st.sidebar.radio(
-    "Software Tributario (P17_7)",
-    options=["Todas", "Con Software (1)", "Registro Manual (0)"],
+    "Software tributario",
+    options=["Todas", "Con software tributario", "Registro manual"],
     index=0,
 )
 
+# ======================== APLICACIÓN DE FILTROS ========================
+filtro_departamento = df_muni["Departamento"].isin(deptos_sel)
+if deptos and set(deptos_sel) == set(deptos):
+    filtro_departamento |= (
+        df_muni["Departamento"].astype("string").str.strip().str.casefold().isin(
+            {"sin dato", "sin ubigeo registrado", "sin ubigeo"}
+        )
+    )
 mask_muni = (
     (df_muni["Anio"].between(rango_anios[0], rango_anios[1]))
     & (df_muni["Tipo_Entidad"].eq("Municipalidad"))
-    & (df_muni["Departamento"].isin(deptos_sel))
+    & filtro_departamento
     & (df_muni["Region_Natural"].isin(regiones_sel))
     & (df_muni["Tipo_Municipalidad"].isin(tipos_sel))
     & (df_muni["Categoria_MEF"].isin(tramos_sel))
@@ -246,9 +268,9 @@ if filtro_coactiva != "Todas":
     mask_muni &= df_muni["Area_Coactiva_RENAMU"].eq(filtro_coactiva)
 
 if "Software_Tributario" in df_muni.columns:
-    if filtro_sw == "Con Software (1)":
+    if filtro_sw == "Con software tributario":
         mask_muni &= pd.to_numeric(df_muni["Software_Tributario"], errors="coerce").eq(1)
-    elif filtro_sw == "Registro Manual (0)":
+    elif filtro_sw == "Registro manual":
         mask_muni &= pd.to_numeric(df_muni["Software_Tributario"], errors="coerce").eq(0)
 
 df_m_f = df_muni[mask_muni].copy()
@@ -268,6 +290,7 @@ df_mad_f = df_mad_f.loc[
     )
 ].copy()
 
+# ======================== CÁLCULO DE KPIs ========================
 df_m_unique = df_m_f.drop_duplicates(subset=["SEC_EJEC"]).copy()
 n_munis = df_m_unique["SEC_EJEC"].nunique()
 rec_tot_m = df_m_f["Recaudado"].sum() / 1e6
@@ -316,32 +339,36 @@ munis_con_coac = int((censadas & df_m_unique["Area_Coactiva_RENAMU"].eq("Con coa
 munis_sin_coac = int((censadas & df_m_unique["Area_Coactiva_RENAMU"].eq("Sin coactivo")).sum())
 pct_coac = (munis_con_coac / n_censadas * 100.0) if n_censadas > 0 else math.nan
 
-c1, c2, c3, c4, c5, c6 = st.columns(6)
+# ======================== KPI CARDS (6 TARJETAS) ========================
 kpis = [
-    (c1, "Municipalidades", f"{n_munis:,}", f"Sin coactiva: {munis_sin_coac:,}"),
-    (c2, "Recaudado SIAF (solo municipalidades)", f"S/ {rec_tot_m:,.1f} M", f"Predial: S/ {rec_pred_m:,.1f} M"),
-    (c3, "Personal ATM (P32_1_T)", f"{int(pers_atm):,}", f"{pct_pers_atm:.1f}% de {int(pers_total):,} tot." if pd.notna(pct_pers_atm) else "No evaluable"),
-    (c4, f"Predial / Empleado ATM ({anio_productividad})", f"S/ {rec_por_emp:,.1f} K" if pd.notna(rec_por_emp) else "No evaluable", "Meta Verde: > S/ 50k"),
-    (c5, "Índice TIC Rentas", f"{tic_prom:.1f}%", f"Catastro P17_8: {pct_catastro:.1f}%"),
-    (c6, "Cobertura Coactiva (censadas)", f"{pct_coac:.1f}%" if pd.notna(pct_coac) else "No evaluable", f"{munis_con_coac:,} de {n_censadas:,} munis"),
+    ("Municipalidades", f"{n_munis:,}", f"{n_censadas:,} censadas · {n_munis - n_censadas:,} post-censo"),
+    ("Recaudado SIAF", f"S/ {rec_tot_m:,.1f} M", f"Solo municipalidades · Predial: S/ {rec_pred_m:,.1f} M"),
+    ("Personal tributario", f"{int(pers_atm):,}", f"{pct_pers_atm:.1f}% del personal total" if pd.notna(pct_pers_atm) else "No evaluable"),
+    (f"Predial por empleado ({anio_productividad})", f"S/ {rec_por_emp:,.1f} mil" if pd.notna(rec_por_emp) else "No evaluable", "Referencia alta: más de S/ 50 mil"),
+    ("Índice TIC de rentas", f"{tic_prom:.1f}%", f"Catastro urbano: {pct_catastro:.1f}%"),
+    ("Cobertura coactiva censal", f"{pct_coac:.1f}%" if pd.notna(pct_coac) else "No evaluable", f"{munis_con_coac:,} de {n_censadas:,} censadas"),
 ]
-for col_ui, label, val, sub in kpis:
-    with col_ui:
-        st.markdown(
-            f'<div class="kpi-card"><div class="kpi-label">{label}</div>'
-            f'<div class="kpi-val">{val}</div><div class="kpi-sub">{sub}</div></div>',
-            unsafe_allow_html=True,
-        )
+for inicio in (0, 3):
+    columnas = st.columns(3)
+    for columna, (label, val, sub) in zip(columnas, kpis[inicio:inicio + 3]):
+        with columna:
+            st.markdown(
+                f'<div class="kpi-card"><div class="kpi-label">{label}</div>'
+                f'<div class="kpi-val">{val}</div><div class="kpi-sub">{sub}</div></div>',
+                unsafe_allow_html=True,
+            )
 
 st.divider()
 
 tab1, tab2, tab3 = st.tabs([
-    "1. Capacidad Operativa RRHH & TIC (D3)",
-    "2. Madurez ATM y Coactiva (D6)",
-    "3. Explorador Municipal",
+    "1. Capacidad operativa y TIC",
+    "2. Madurez y cobranza coactiva",
+    "3. Explorador municipal",
 ])
 
+# ======================== TAB 1: CAPACIDAD OPERATIVA (D3) ========================
 with tab1:
+    st.markdown("**Pregunta de negocio:** ¿Las municipalidades con software tributario, catastro urbano y mayor equipo de rentas recaudan más y tienen mayor autonomía fiscal?")
     df_m_unique["Perfil_Digital"] = df_m_unique.apply(
         lambda r: "Software + Catastro"
         if r.get("Software_Tributario", 0) == 1 and r.get("Catastro_Urbano", 0) == 1
@@ -371,13 +398,19 @@ with tab1:
         )
     )
     with g1:
+        orden_digital = ["Gestión Manual", "Solo Software o Catastro", "Software + Catastro"]
         fig_dig = px.bar(
             df_dig,
             x="Perfil_Digital",
             y="Predial_Prom_M",
             color="Perfil_Digital",
             text=df_dig["Predial_Prom_M"].map(lambda v: f"S/ {v:.2f} M"),
-            title="Recaudación Predial Promedio según Madurez Digital (RENAMU P17_7 & P17_8)",
+            title="Recaudación predial promedio según herramientas digitales",
+            category_orders={"Perfil_Digital": orden_digital},
+            labels={
+                "Perfil_Digital": "Perfil digital",
+                "Predial_Prom_M": "Recaudación predial promedio (millones S/)",
+            },
             color_discrete_sequence=[PRIMARY, ACCENT, AMBER],
         )
         fig_dig.update_layout(showlegend=False, yaxis_title="Millones de S/", template="plotly_white")
@@ -396,12 +429,18 @@ with tab1:
             color="Tipo_Municipalidad",
             barmode="group",
             text=df_reg["Autonomia_Pct"].fillna(0).map(lambda v: f"{v:.1f}%"),
-            title="% Autonomía Fiscal (Propios 08+09 / Total) por Región y Tipología",
+            title="Autonomía fiscal por región y tipo de municipalidad",
+            labels={
+                "Region_Natural": "Región natural",
+                "Tipo_Municipalidad": "Tipo de municipalidad",
+                "Autonomia_Pct": "Autonomía fiscal (%)",
+            },
             color_discrete_sequence=[PRIMARY, TEAL],
         )
         fig_aut.update_layout(yaxis_title="% Autonomía Fiscal", template="plotly_white")
         st.plotly_chart(fig_aut, **ANCHO_COMPLETO)
 
+    # Gráfico de dispersión exigido en Dashboard 3: Personal P32 vs Recaudación Predial
     df_disp = muni_tot[(muni_tot["P32_1_T_Personal_Trib"] > 0) & (muni_tot["Recaudado_Predial"] > 0)].copy()
     df_disp["Recaudado_Predial_M"] = df_disp["Recaudado_Predial"] / 1e6
     fig_disp = px.scatter(
@@ -411,17 +450,23 @@ with tab1:
         color="Perfil_Digital",
         hover_name="Nombre_Municipalidad",
         hover_data=["Tipo_Municipalidad", "Personal_Total", "Indice_TIC_Rentas"],
-        title="Dispersión RRHH vs. Recaudación: Personal Tributario (P32_1_T) vs. Recaudación Predial (S/ M)",
+        title="Personal tributario y recaudación predial municipal",
         labels={
-            "P32_1_T_Personal_Trib": "Personal Tributario ATM (P32_1_T)",
-            "Recaudado_Predial_M": "Recaudación Predial (Millones S/)",
+            "P32_1_T_Personal_Trib": "Personal tributario",
+            "Recaudado_Predial_M": "Recaudación predial (millones S/)",
+            "Perfil_Digital": "Perfil digital",
+            "Tipo_Municipalidad": "Tipo de municipalidad",
+            "Personal_Total": "Personal total",
+            "Indice_TIC_Rentas": "Índice TIC de rentas",
         },
         color_discrete_sequence=[PRIMARY, TEAL, AMBER],
     )
     fig_disp.update_layout(template="plotly_white")
     st.plotly_chart(fig_disp, **ANCHO_COMPLETO)
 
+# ======================== TAB 2: MADUREZ ATM & COACTIVA (D6) ========================
 with tab2:
+    st.markdown("**Pregunta de negocio:** ¿Las municipalidades con mayor madurez institucional y área coactiva logran mayor efectividad predial y menor morosidad?")
     if len(df_mad_f) == 0:
         st.info("No hay datos de cuestionarios ATM para los filtros seleccionados.")
     else:
@@ -447,21 +492,23 @@ with tab2:
             fig_mad.add_trace(go.Bar(
                 x=tramo_res["Categoria_MEF"],
                 y=tramo_res["Madurez_Prom"],
-                name="Madurez ATM (0-100)",
+                name="Índice de madurez institucional",
                 marker_color=PRIMARY,
-                text=tramo_res["Madurez_Prom"].round(1),
-                textposition="outside",
+                hovertemplate="Categoría %{x}<br>Madurez %{y:.1f}<extra></extra>",
             ))
             fig_mad.add_trace(go.Scatter(
                 x=tramo_res["Categoria_MEF"],
                 y=tramo_res["Pct_Coactivo"],
-                name="% Con Coactivo",
+                name="Cobertura de área coactiva (%)",
                 mode="lines+markers",
                 line=dict(color=RED, width=3),
             ))
             fig_mad.update_layout(
-                title=f"Madurez Institucional y Cobertura Coactiva por Categoría MEF ({anio_camp})",
-                yaxis_title="Puntaje / %",
+                title=f"Madurez institucional y área coactiva por categoría ({anio_camp})",
+                xaxis_title="Categoría MEF",
+                yaxis_title="Índice / Porcentaje",
+                legend=dict(orientation="h", yanchor="bottom", y=1.04, xanchor="left", x=0),
+                margin=dict(t=100),
                 template="plotly_white",
             )
             st.plotly_chart(fig_mad, **ANCHO_COMPLETO)
@@ -499,7 +546,8 @@ with tab2:
                             x="Categoria_MEF",
                             y="Efectividad_Pct",
                             text=df_ef["Efectividad_Pct"].map(lambda v: f"{v:.1f}%"),
-                            title=f"Efectividad de Cobranza Predial (Ord + Coact / Emisión) ({max(2016, rango_anios[0])}–{min(2025, rango_anios[1])})",
+                            title=f"Efectividad de la cobranza predial por categoría ({max(2016, rango_anios[0])}–{min(2025, rango_anios[1])})",
+                            labels={"Categoria_MEF": "Categoría MEF", "Efectividad_Pct": "Efectividad predial (%)"},
                             color_discrete_sequence=[TEAL],
                         )
                         fig_ef.update_layout(yaxis_title="% Efectividad", template="plotly_white")
@@ -511,18 +559,22 @@ with tab2:
             else:
                 st.info("Datos de efectividad no disponibles.")
 
+        # Gráfico inferior Dashboard 6: Saldo Moroso Ordinario por Categoría MEF
         fig_mora = px.bar(
             tramo_res,
             x="Categoria_MEF",
             y="Saldo_Moroso_M",
             text=tramo_res["Saldo_Moroso_M"].map(lambda v: f"S/ {v:,.1f} M"),
-            title=f"Saldo Moroso Predial Ordinario Acumulado por Categoría MEF (Cierre {anio_camp})",
+            title=f"Saldo moroso predial ordinario por categoría (cierre {anio_camp})",
+            labels={"Categoria_MEF": "Categoría MEF", "Saldo_Moroso_M": "Saldo moroso (millones S/)"},
             color_discrete_sequence=[RED],
         )
         fig_mora.update_layout(yaxis_title="Millones de S/", template="plotly_white")
         st.plotly_chart(fig_mora, **ANCHO_COMPLETO)
 
+# ======================== TAB 3: EXPLORADOR MUNICIPAL ========================
 with tab3:
+    st.markdown("**Pregunta de negocio:** ¿Qué municipalidades destacan o presentan rezago operativo en productividad tributaria (semáforo RRHH) dentro de su misma Categoría MEF?")
     busqueda = st.text_input(
         "🔍 Buscar municipalidad por nombre o código SEC_EJEC:",
         placeholder="Ejemplo: San Isidro, Lima, 301250...",
@@ -531,7 +583,7 @@ with tab3:
     cols_group = [
         "SEC_EJEC", "Nombre_Municipalidad", "Departamento", "Region_Natural",
         "Tipo_Municipalidad", "Categoria_MEF", "P32_1_T_Personal_Trib",
-        "Personal_Total", "Indice_TIC_Rentas", "P33A", "Area_Coactiva_RENAMU",
+        "Personal_Total", "Indice_TIC_Rentas", "Area_Coactiva_RENAMU",
     ]
     tabla = (
         df_m_f.groupby(cols_group, dropna=False, as_index=False)[["PIM", "Recaudado", "Recaudado_Predial"]]
@@ -574,7 +626,29 @@ with tab3:
         ]
 
     st.caption(f"Mostrando {min(len(tabla), 150)} de {len(tabla):,} municipalidades filtradas.")
-    st.dataframe(tabla.head(150), **ANCHO_COMPLETO)
+    st.dataframe(
+        tabla.head(150),
+        hide_index=True,
+        column_config={
+            "SEC_EJEC": "Código municipal",
+            "Nombre_Municipalidad": "Municipalidad",
+            "Departamento": "Departamento",
+            "Region_Natural": "Región natural",
+            "Tipo_Municipalidad": "Tipo de municipalidad",
+            "Categoria_MEF": "Categoría MEF",
+            "P32_1_T_Personal_Trib": st.column_config.NumberColumn("Personal tributario", format="%,.0f"),
+            "Personal_Total": st.column_config.NumberColumn("Personal total", format="%,.0f"),
+            "Indice_TIC_Rentas": st.column_config.NumberColumn("Índice TIC de rentas", format="%,.1f"),
+            "Area_Coactiva_RENAMU": "Área coactiva RENAMU",
+            "PIM": st.column_config.NumberColumn("Presupuesto modificado (S/)", format="%,.2f"),
+            "Recaudado": st.column_config.NumberColumn("Recaudación total (S/)", format="%,.2f"),
+            "Recaudado_Predial": st.column_config.NumberColumn("Recaudación predial (S/)", format="%,.2f"),
+            "Predial_Anual_SIAF": st.column_config.NumberColumn("Recaudación predial anual (S/)", format="%,.2f"),
+            "Predial_por_Emp_K": st.column_config.NumberColumn("Predial por empleado (miles S/)", format="%,.2f"),
+            "Semaforo_RRHH": "Semáforo de productividad",
+        },
+        **ANCHO_COMPLETO,
+    )
 
     csv_data = tabla.to_csv(index=False).encode("utf-8-sig")
     st.download_button(
@@ -583,3 +657,10 @@ with tab3:
         file_name="observatorio_municipal_rrhh_tic_coactiva.csv",
         mime="text/csv",
     )
+
+st.divider()
+st.caption(
+    "Corte: 11/11/2026 · SIAF: 2009–2025 (2026 parcial, enero–noviembre) · "
+    "Efectividad predial: 2016–2025, excluidos 519 cierres con efectividad mayor al 100 % · "
+    "Universo: 1,894 municipalidades (1,874 censadas RENAMU 2022 y 20 post-censo)."
+)
