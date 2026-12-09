@@ -18,8 +18,12 @@ st.set_page_config(
 PRIMARY = "#0F2C59"
 ACCENT = "#1E4E8C"
 TEAL = "#1B7F5B"
-AMBER = "#D97706"
 RED = "#B91C1C"
+COLORES_PERFIL_DIGITAL = {
+    "Gestión Manual": "#CF780C",
+    "Solo Software o Catastro": "#3479C4",
+    "Software + Catastro": "#239168",
+}
 
 st.markdown(
     f"""
@@ -38,8 +42,11 @@ st.markdown(
             border-radius: 8px;
             padding: 0.85rem 1rem;
             box-shadow: 0 1px 3px rgba(15, 44, 89, 0.08);
-            height: 100%;
-            min-height: 114px;
+            min-height: 8.5rem;
+            margin-bottom: 0.75rem;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
         }}
         .kpi-label {{
             font-size: 0.76rem;
@@ -398,7 +405,6 @@ with tab1:
         )
     )
     with g1:
-        orden_digital = ["Gestión Manual", "Solo Software o Catastro", "Software + Catastro"]
         fig_dig = px.bar(
             df_dig,
             x="Perfil_Digital",
@@ -406,12 +412,12 @@ with tab1:
             color="Perfil_Digital",
             text=df_dig["Predial_Prom_M"].map(lambda v: f"S/ {v:.2f} M"),
             title="Recaudación predial promedio según herramientas digitales",
-            category_orders={"Perfil_Digital": orden_digital},
+            category_orders={"Perfil_Digital": list(COLORES_PERFIL_DIGITAL)},
             labels={
                 "Perfil_Digital": "Perfil digital",
                 "Predial_Prom_M": "Recaudación predial promedio (millones S/)",
             },
-            color_discrete_sequence=[PRIMARY, ACCENT, AMBER],
+            color_discrete_map=COLORES_PERFIL_DIGITAL,
         )
         fig_dig.update_layout(showlegend=False, yaxis_title="Millones de S/", template="plotly_white")
         st.plotly_chart(fig_dig, **ANCHO_COMPLETO)
@@ -459,7 +465,8 @@ with tab1:
             "Personal_Total": "Personal total",
             "Indice_TIC_Rentas": "Índice TIC de rentas",
         },
-        color_discrete_sequence=[PRIMARY, TEAL, AMBER],
+        category_orders={"Perfil_Digital": list(COLORES_PERFIL_DIGITAL)},
+        color_discrete_map=COLORES_PERFIL_DIGITAL,
     )
     fig_disp.update_layout(template="plotly_white")
     st.plotly_chart(fig_disp, **ANCHO_COMPLETO)
@@ -488,32 +495,37 @@ with tab2:
         )
         c_left, c_right = st.columns(2)
         with c_left:
+            st.markdown("**Madurez y cobertura coactiva por categoría**")
+            st.caption(f"Campaña {anio_camp}")
             fig_mad = go.Figure()
             fig_mad.add_trace(go.Bar(
                 x=tramo_res["Categoria_MEF"],
                 y=tramo_res["Madurez_Prom"],
-                name="Índice de madurez institucional",
+                name="Índice de madurez",
                 marker_color=PRIMARY,
+                texttemplate="%{y:.1f}",
+                textposition="outside",
+                cliponaxis=False,
                 hovertemplate="Categoría %{x}<br>Madurez %{y:.1f}<extra></extra>",
             ))
             fig_mad.add_trace(go.Scatter(
                 x=tramo_res["Categoria_MEF"],
                 y=tramo_res["Pct_Coactivo"],
-                name="Cobertura de área coactiva (%)",
+                name="Cobertura coactiva (%)",
                 mode="lines+markers",
                 line=dict(color=RED, width=3),
             ))
             fig_mad.update_layout(
-                title=f"Madurez institucional y área coactiva por categoría ({anio_camp})",
                 xaxis_title="Categoría MEF",
                 yaxis_title="Índice / Porcentaje",
-                legend=dict(orientation="h", yanchor="bottom", y=1.04, xanchor="left", x=0),
-                margin=dict(t=100),
+                legend=dict(orientation="h", yanchor="top", y=-0.24, xanchor="left", x=0),
+                margin=dict(t=30, b=110),
                 template="plotly_white",
             )
             st.plotly_chart(fig_mad, **ANCHO_COMPLETO)
 
         with c_right:
+            st.markdown("**Efectividad predial por categoría**")
             if (GOLD_DIR / "fact_metas_estadistica_atm").exists():
                 try:
                     cierres = cargar_efectividad_gold()
@@ -528,6 +540,7 @@ with tab2:
                         how="inner", validate="many_to_one"
                     )
                     if not cierres.empty:
+                        st.caption(f"Cierres {max(2016, rango_anios[0])}–{min(2025, rango_anios[1])}")
                         cierres["Recaudado_KPI"] = (
                             cierres["Monto_Recaudado_Ord"] + cierres["Monto_Recaudado_Coact"]
                         )
@@ -546,11 +559,10 @@ with tab2:
                             x="Categoria_MEF",
                             y="Efectividad_Pct",
                             text=df_ef["Efectividad_Pct"].map(lambda v: f"{v:.1f}%"),
-                            title=f"Efectividad de la cobranza predial por categoría ({max(2016, rango_anios[0])}–{min(2025, rango_anios[1])})",
                             labels={"Categoria_MEF": "Categoría MEF", "Efectividad_Pct": "Efectividad predial (%)"},
                             color_discrete_sequence=[TEAL],
                         )
-                        fig_ef.update_layout(yaxis_title="% Efectividad", template="plotly_white")
+                        fig_ef.update_layout(yaxis_title="% Efectividad", margin=dict(t=30, b=110), template="plotly_white")
                         st.plotly_chart(fig_ef, **ANCHO_COMPLETO)
                     else:
                         st.info("No hay datos de efectividad para los filtros seleccionados.")
@@ -576,7 +588,7 @@ with tab2:
 with tab3:
     st.markdown("**Pregunta de negocio:** ¿Qué municipalidades destacan o presentan rezago operativo en productividad tributaria (semáforo RRHH) dentro de su misma Categoría MEF?")
     busqueda = st.text_input(
-        "🔍 Buscar municipalidad por nombre o código SEC_EJEC:",
+        "🔍 Buscar por nombre o código municipal",
         placeholder="Ejemplo: San Isidro, Lima, 301250...",
     )
 
